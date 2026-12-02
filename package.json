@@ -1,0 +1,62 @@
+{
+  "name": "jarmana",
+  "version": "0.3.0",
+  "description": "Jarmana: the real Claude Code terminal, with Opus coordinating Gemini subagents on Antigravity accounts.",
+  "keywords": [
+    "claude",
+    "claude-code",
+    "gemini",
+    "antigravity",
+    "mcp",
+    "subagents",
+    "multi-agent",
+    "cli",
+    "terminal",
+    "orchestration"
+  ],
+  "homepage": "https://github.com/nudgeacademy/jarmana-cli#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nudgeacademy/jarmana-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/nudgeacademy/jarmana-cli/issues"
+  },
+  "license": "MIT",
+  "author": "ASIF ALI",
+  "type": "module",
+  "bin": {
+    "jarmana": "bin/jarmana.mjs"
+  },
+  "scripts": {
+    "start": "node bin/jarmana.mjs",
+    "check": "node --check bin/jarmana.mjs && node --check bin/postinstall.mjs && node --check src/paths.mjs && node --check src/banner.mjs && node --check src/profiles.mjs && node --check src/jobs.mjs && node --check src/agy.mjs && node --check src/mcp-server.mjs && node --check src/launch.mjs && node --check src/statusline.mjs && node --check src/pinned.mjs && node --check src/quota.mjs && node --check src/setup.mjs",
+    "pack": "npm pack --pack-destination dist",
+    "postinstall": "node bin/postinstall.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@lydell/node-pty": "^1.2.0-beta.18",
+    "@modelcontextprotocol/sdk": "^1.17.0",
+    "@xterm/addon-unicode11": "^0.9.0",
+    "@xterm/headless": "^6.0.0",
+    "zod": "^3.25.0"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "install.sh",
+    "install.ps1",
+    "README.md",
+    "install.cmd",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "os": [
+    "win32",
+    "darwin",
+    "linux"
+  ]
+}
