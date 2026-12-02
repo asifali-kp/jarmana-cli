@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-02
+
+### Added
+
+- The pinned top bar shows the Jarmana version under the logo (inline next to the name on narrow terminals).
+
+### Changed
+
+- The MCP server reports the version from `package.json` instead of a hardcoded string.
+
 ## [0.4.0] - 2026-12-02
 
 ### Added

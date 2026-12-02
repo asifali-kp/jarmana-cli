@@ -18,7 +18,7 @@ import { createProfile, listProfiles, openUrl, profileEnv, removeProfile, resolv
 import { listJobs, statsByProfile } from './jobs.mjs';
 import { slotsInUse } from './agy.mjs';
 import { onboardingComplete, readQuota, refreshQuota, resetLeft } from './quota.mjs';
-import { readCachedUpdate } from './update-check.mjs';
+import { currentVersion, readCachedUpdate } from './update-check.mjs';
 
 const require = createRequire(import.meta.url);
 const pty = require('@lydell/node-pty');
@@ -395,10 +395,11 @@ export function runPinned(o) {
       const ps = profiles();
       const dots = ps.map((p) => `${p.signedIn ? col('32', '●') : col('31', '○')} ${gray(p.name)}`).join(' ');
       kb.spans.forEach((s) => addHit(1, s.x1, s.x2, s.action));
-      return [fit(`${rgb(ACCENT, `${BOLD}✻ JARMANA`)}  ${rgb('#FFB25B', o.info.model)}  ${dots}`, cols), fit(kb.text, cols), rule];
+      return [fit(`${rgb(ACCENT, `${BOLD}✻ JARMANA`)} ${gray(`v${currentVersion()}`)}  ${rgb('#FFB25B', o.info.model)}  ${dots}`, cols), fit(kb.text, cols), rule];
     }
     const left = [
       ...SMALL_LINES.map((l, i) => ' ' + rgb(SMALL_COLORS[i], l)),
+      ` ${gray(`v${currentVersion()}`)}`,
       ` ${gray('Opus decides · Gemini executes')}`,
       ` ${rgb('#FFB25B', o.info.model)} ${gray('· Claude Code inside')}`,
     ];

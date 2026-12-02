@@ -1,6 +1,6 @@
 {
   "name": "jarmana",
-  "version": "0.4.0",
+  "version": "1.1.0",
   "description": "Jarmana: the real Claude Code terminal, with Opus coordinating Gemini subagents on Antigravity accounts.",
   "keywords": [
     "claude",

@@ -11,12 +11,13 @@ import { loadConfig, pathAllowed } from './config.mjs';
 import { readJob, writeJob } from './jobs.mjs';
 import { notify } from './notify.mjs';
 import { readQuota } from './quota.mjs';
+import { currentVersion } from './update-check.mjs';
 import { mergeJob, readPatch, removeWorktree, undoJob } from './worktree.mjs';
 
 const SESSION = process.env.JARMANA_SESSION || null;
 const CWD = process.env.JARMANA_CWD || process.cwd();
 
-const server = new McpServer({ name: 'jarmana', version: '0.4.0' });
+const server = new McpServer({ name: 'jarmana', version: currentVersion() });
 const text = (s) => ({ content: [{ type: 'text', text: s }] });
 const safe =
   (fn) =>
