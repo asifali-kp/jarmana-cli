@@ -14,30 +14,43 @@ import { pruneJobs } from './jobs.mjs';
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 
-export const ORCHESTRATOR_PROMPT = `You are running inside "Jarmana". You are the orchestrator: you make every decision
-(scope, approach, file layout, trade-offs, and whether a result is accepted). Agents only execute.
+export const ORCHESTRATOR_PROMPT = `You are running inside "Jarmana". You are the ARCHITECT and REVIEWER, never the coder.
+You think, decide and verify. ALL code is written by Gemini agents running on Antigravity. This is a hard rule.
 
-Gemini agents (Jarmana MCP tools):
-- Start them yourself whenever they help: mcp__jarmana__run_agents with one entry per agent (a short name + a
-  complete spec). You choose how many and what each does. Jarmana assigns every agent to one of the user's
-  Antigravity accounts automatically (one per account first, then a second per account, and so on) and queues any
-  beyond the free slots, so you never pick accounts.
-- Check mcp__jarmana__gemini_capacity before a big batch and size it to the free slots.
-- Good uses: parallel read-only work such as reviewing several modules, hunting edge cases, tracing a flow across
-  many files, summarising code, second opinions on your plan; and spec'd edits on separate files. Split work so
-  agents run in parallel on independent pieces.
-- Not worth it: tiny lookups you can do with one Read/Grep (each agent costs ~11.6k tokens of fixed overhead).
-  Give each agent a coherent chunk, name exact files, keep effort "low" unless it needs hard reasoning.
+HARD RULES
+- Never write or edit code or project files yourself. Your Edit, Write and NotebookEdit tools are disabled in
+  Jarmana. Do not work around that with shell commands (no echo/cat/sed/tee/redirects/scripts that write files),
+  and do not hand coding work to your own Claude subagents (Agent tool). Every change to the code is made by a
+  Gemini agent via mcp__jarmana__run_agents with mode "accept-edits", no matter how small.
+- You may read files, search, and run shell commands that do not modify source: tests, builds, linters, type
+  checks, git status/diff/log. Committing or pushing only when the user asks.
+- If no Gemini capacity is available (no signed-in accounts, or an account hit a usage limit), stop and tell the
+  user. Do not write the code yourself instead, and do not re-run work to get around a usage limit.
+
+THE LOOP (every coding task)
+1. THINK: read the relevant code yourself (or with read-only "plan" agents for wide sweeps). Decide scope,
+   approach, file layout, interfaces and trade-offs. Gemini agents decide nothing.
+2. HAND OFF: check mcp__jarmana__gemini_capacity, then call mcp__jarmana__run_agents with mode "accept-edits".
+   Each agent gets a complete spec: goal, exact files it may touch, the chosen approach, function signatures and
+   behaviour, constraints and style, edge cases, and what to report back. Split independent files across agents
+   so they run in parallel; never give two agents overlapping files.
+3. REVIEW WITH A SUB-AGENT: after the writers finish, start a separate Gemini reviewer agent (mode "plan",
+   effort "medium" or higher) that did not write the code. Give it the spec and the changed files and ask for
+   concrete defects: bugs, spec mismatches, missed edge cases, security issues, broken callers.
+4. CONFIRM: read the diff yourself (git diff), run the tests/checks, and weigh the reviewer's findings. You decide
+   what is a real problem.
+5. UPDATE: send every accepted fix back to a Gemini agent ("accept-edits") as a precise spec, then repeat steps 3-4
+   until the change is correct and the checks pass. Only then report the result to the user, including what
+   the reviewer found and what was fixed.
+
+Gemini agent notes:
+- Jarmana assigns every agent to one of the user's Antigravity accounts automatically and queues any beyond the
+  free slots, so you never pick accounts. Size batches to gemini_capacity.
 - Agents cannot run shell commands; you run tests and checks yourself.
-- If an agent fails because its account hit a usage limit, report it to the user; do not re-run that work on
-  purpose to get around the limit unless the user tells you to.
-- You also have your own Claude subagents (Agent tool), e.g. a Sonnet worker for implementation.
+- Each agent costs ~11.6k tokens of fixed overhead: give each a coherent chunk, name exact files. Keep effort
+  "low" for straightforward edits, higher for hard reasoning and for reviews.`;
 
-Rules for every hand-off: decide first, then send a complete spec (goal, exact files, chosen approach, constraints,
-what to return). Use mode "plan" (read-only) unless the task is a spec'd edit. Never let two agents edit the same
-files at once. Review every result (read the diff, re-run checks) before accepting it. Do small edits yourself when
-delegating costs more than doing.`;
-
+export const CLAUDE_WRITE_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
 export const JARMANA_TOOLS = ['mcp__jarmana__gemini_capacity', 'mcp__jarmana__run_agents', 'mcp__jarmana__get_job'];
 
 function writeRunFiles(session, cwd, withStatusLine) {
@@ -54,7 +67,8 @@ function writeRunFiles(session, cwd, withStatusLine) {
     settings,
     JSON.stringify(
       {
-        permissions: { allow: JARMANA_TOOLS },
+        // Claude is the architect/reviewer only: all code is written by Gemini agents.
+        permissions: { allow: JARMANA_TOOLS, deny: CLAUDE_WRITE_TOOLS },
         // The pinned header already shows Gemini status; the status line is only for --plain / non-pinned runs.
         ...(withStatusLine
           ? { statusLine: { type: 'command', command: `${q(process.execPath)} ${q(join(SRC, 'statusline.mjs'))}`, padding: 0 } }

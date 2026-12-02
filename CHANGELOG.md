@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Claude no longer writes code inside Jarmana. The orchestrator prompt now enforces a fixed loop: Claude plans, Gemini agents write the code (`accept-edits`), a separate Gemini reviewer agent checks it, Claude confirms with `git diff` and tests, and fixes go back to Gemini until it passes.
+- Jarmana's launch settings deny Claude's `Edit`, `Write` and `NotebookEdit` tools. If no Gemini capacity is available, Claude stops and tells the user instead of coding.
+
 ## [0.3.0] - 2026-12-02
 
 Initial public release.

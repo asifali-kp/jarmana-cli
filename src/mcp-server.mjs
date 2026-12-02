@@ -43,7 +43,7 @@ server.tool(
     'each agent to an Antigravity account automatically (one per account first, then a second per account, …) and ' +
     'agents beyond the free slots wait for the next free one. They run in parallel. ' +
     'Every prompt must be a complete spec (goal, exact files, what to return): the agent decides nothing. ' +
-    'mode "plan" is read-only (default); "accept-edits" lets the agent edit files in the working directory — never give ' +
+    'mode "plan" is read-only (default; use it for reviews and research); "accept-edits" lets the agent edit files in the working directory and is how ALL code is written in Jarmana — never give ' +
     'two accept-edits agents overlapping files. Agents cannot run shell commands; you run checks yourself. ' +
     'COST: each agent carries ~11.6k tokens of fixed agy overhead (cached), so give one agent a coherent chunk of work ' +
     'rather than many tiny agents. effort defaults to "low"; use "medium"/"high" only for hard reasoning.',

@@ -2,7 +2,7 @@
 
 # JARMANA
 
-**The real Claude Code terminal, with a pool of Gemini subagents. Opus decides, Gemini executes.**
+**The real Claude Code terminal, with a pool of Gemini subagents. Claude thinks and reviews. Gemini writes all the code.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node >=20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org)
@@ -21,7 +21,7 @@ Jarmana is a Node.js CLI that launches the **real, unmodified, interactive Claud
 
 ## Why
 
-- **Opus decides, Gemini executes.** Opus is the default model and acts as orchestrator. It chooses scope, approach and file layout, then sends complete specs to Gemini workers that run in parallel. It reviews every result before accepting it.
+- **Claude thinks, Gemini codes.** Opus is the default model and acts as architect and reviewer. It plans the change, hands the implementation to Gemini agents on Antigravity, has a separate Gemini reviewer agent check the result, verifies it with your tests and sends fixes back until it is right. Claude never writes the code itself.
 - **You keep 100% of Claude Code.** Slash commands, permission prompts, plan mode, `/resume`, Claude's own subagents, hooks and your settings all work as usual. Jarmana wraps Claude Code and does not patch it.
 - **Capacity you can see.** Per-account slots, real Google usage limits and a live sub-agents panel stay on screen while you work.
 
@@ -48,14 +48,14 @@ The mockup is illustrative. Exact contents depend on terminal size and your acco
 
 ## Features
 
-- 🧠 **Orchestrator rules built in.** Jarmana appends rules to Claude's system prompt: decide first, send complete specs, use read-only mode by default, never let two agents edit the same files, review every result.
+- 🧠 **Think → Gemini codes → sub-agent review → confirm.** Jarmana appends a fixed workflow to Claude's system prompt and denies Claude's `Edit`, `Write` and `NotebookEdit` tools, so every code change is written by a Gemini agent (see [Coding workflow](#coding-workflow)).
 - 🤖 **Gemini agents on an account pool.** Claude calls `run_agents` with a name and a full spec per agent (up to 32 per call). It checks `gemini_capacity` first to size the batch.
 - ⚖️ **Least-loaded slot assignment.** Each agent goes to the signed-in account with the fewest running agents. Ties go to the account added first. Agents beyond the free slots wait for the next one.
 - 🔒 **Isolated accounts.** Each account has its own home folder and its own token, so accounts never share a login.
 - 📊 **Live usage limits.** The pinned header shows each account's 5-hour and weekly limit (% left, time to refresh), read from agy's `/usage` screen, which costs no tokens.
 - 🪟 **Pinned header and sub-agents panel.** The logo, agents and key bar never scroll away. The right quarter lists every Gemini task of the session: account, task, latest steps, time, and new vs cached tokens.
 - ⌨️ **One leader key.** `Ctrl+Q` plus a letter, or a mouse click. Every other key goes to Claude Code.
-- 🛡️ **Read-only by default.** Agents run in `plan` mode unless Claude explicitly sends a spec'd edit as `accept-edits`.
+- 🛡️ **Read-only by default.** Agents run in `plan` mode (research and reviews) unless Claude sends an implementation spec as `accept-edits`.
 - 📦 **One-step installers** for Windows, macOS and Linux. They install Node, Claude Code and Antigravity CLI if missing.
 
 ## Requirements
@@ -207,6 +207,20 @@ Slots are lock files in `~/.agent-harness/slots`, so **every Jarmana window shar
 ### Isolated account homes
 
 agy normally keeps one login in the OS keyring, so every agy process would share one account. Jarmana runs agy with `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and gives each account its own home folder at `~/.agent-harness/profiles/<name>/home`. The token is stored there and each account keeps a separate login.
+
+### Coding workflow
+
+Inside Jarmana, Claude is the architect and reviewer, never the coder. Every coding task follows the same loop:
+
+| Step | Who | What happens |
+| --- | --- | --- |
+| 1. Think | Claude | Reads the code, decides scope, approach, files and interfaces. |
+| 2. Hand off | Gemini (`accept-edits`) | Writers get a complete spec and implement it, in parallel on separate files. |
+| 3. Review | Gemini reviewer (`plan`) | A separate agent that did not write the code checks it against the spec. |
+| 4. Confirm | Claude | Reads `git diff`, runs tests and checks, decides which findings are real. |
+| 5. Update | Gemini (`accept-edits`) | Fixes go back as precise specs; steps 3–4 repeat until it passes. |
+
+**How it is enforced:** Jarmana's settings deny Claude's `Edit`, `Write` and `NotebookEdit` tools, and the system prompt forbids writing files through shell commands or through Claude's own subagents. Claude can still run tests, builds and `git`. Shell writes are blocked by instruction, not by a sandbox. If no Gemini capacity is available, Claude stops and tells you instead of writing the code itself. The same rules apply with `--plain` and `-p`, because they come from the launch settings, not the pinned header.
 
 ### Modes
 
