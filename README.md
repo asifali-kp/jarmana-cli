@@ -105,15 +105,15 @@ For a plain local install (`npm install` without `-g`), the postinstall step is 
 Build the package once on any machine with Node 20+:
 
 ```sh
-npm run pack        # writes dist/jarmana-1.1.0.tgz
+npm run pack        # writes dist/jarmana-1.1.1.tgz
 ```
 
 Copy that file together with `install.cmd`, `install.ps1` and `install.sh` (or the whole folder), then run:
 
 | System | Run |
 | --- | --- |
-| Windows | double-click `install.cmd`, or `powershell -ExecutionPolicy Bypass -File install.ps1 [path\to\jarmana-1.1.0.tgz]` |
-| macOS / Linux | `bash install.sh [path/to/jarmana-1.1.0.tgz]` |
+| Windows | double-click `install.cmd`, or `powershell -ExecutionPolicy Bypass -File install.ps1 [path\to\jarmana-1.1.1.tgz]` |
+| macOS / Linux | `bash install.sh [path/to/jarmana-1.1.1.tgz]` |
 
 <details>
 <summary>What the installer does</summary>
@@ -125,7 +125,7 @@ Copy that file together with `install.cmd`, `install.ps1` and `install.sh` (or t
    - **Antigravity CLI** from `antigravity.google/cli/install.sh` or `install.ps1`.
 4. Checks both versions.
 
-`npm install -g jarmana-1.1.0.tgz` on its own also works, because its postinstall step installs the two CLIs. To skip that step, set `JARMANA_SKIP_SETUP=1`.
+`npm install -g jarmana-1.1.1.tgz` on its own also works, because its postinstall step installs the two CLIs. To skip that step, set `JARMANA_SKIP_SETUP=1`.
 
 </details>
 
@@ -199,7 +199,7 @@ jarmana --model sonnet
 
 ### Mouse
 
-Every button in the key bar, each account row, "+ add account" and the accounts in the side panel can be clicked. Clicks and the wheel inside Claude's area go to Claude Code. To select text while mouse support is on, hold **Shift** while dragging.
+Every button in the key bar, each account row, "+ add account" and the accounts in the side panel can be clicked. Clicks and the wheel inside Claude's area go to Claude Code. Drag inside Claude's area to select text: it is copied to the clipboard when you let go. Right-click pastes (or, with text selected, copies it). When Claude Code uses the mouse itself, its own selection and copy work as usual. Holding **Shift** while dragging still uses the terminal's own selection.
 
 On Windows, mouse input needs **Windows Terminal** or VS Code's terminal. The classic console window that `powershell.exe` opens on Windows 10 does not deliver mouse input. The keyboard works everywhere.
 

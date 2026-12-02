@@ -11,14 +11,18 @@
 // Terminal / macOS Terminal shortcut and not by Claude Code (checked against its keybinding table); its old
 // XON meaning is off in raw mode. Every other key and click inside Claude's area goes to Claude Code unchanged.
 
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
+import { JARMANA_HOME } from './paths.mjs';
 import { SMALL_COLORS, SMALL_LINES, SMALL_WIDTH } from './banner.mjs';
 import { createProfile, listProfiles, openUrl, profileEnv, removeProfile, resolveBin, startLogin, updateProfile } from './profiles.mjs';
 import { listJobs, statsByProfile } from './jobs.mjs';
 import { slotsInUse } from './agy.mjs';
 import { onboardingComplete, readQuota, refreshQuota, resetLeft } from './quota.mjs';
 import { currentVersion, readCachedUpdate } from './update-check.mjs';
+import { normalizePaste, osc52, readClipboard, writeClipboard } from './clipboard.mjs';
 
 const require = createRequire(import.meta.url);
 const pty = require('@lydell/node-pty');
@@ -156,6 +160,7 @@ const HELP = [
   ['Ctrl+Q  P', 'show / hide the sub-agents panel'],
   ['Ctrl+Q  G', 'agy setup: open agy for an account to finish its first-run screens yourself'],
   ['Ctrl+Q  Q', 'leave the agy setup screen and return to Claude'],
+  ['drag', "select text in Claude's area to copy it · right-click pastes (or copies a selection)"],
   ['mouse', 'click any button, an account row, or an account in the side panel'],
 ];
 
@@ -182,7 +187,7 @@ function cellSgr(c) {
   return p.join(';');
 }
 
-function renderRow(line, cols, cell) {
+function renderRow(line, cols, cell, hl = null) {
   let out = '';
   let last = '';
   let n = 0;
@@ -191,7 +196,7 @@ function renderRow(line, cols, cell) {
       line.getCell(x, cell);
       const w = cell.getWidth();
       if (w === 0) continue;
-      const s = cellSgr(cell);
+      const s = cellSgr(cell) + (hl && x >= hl[0] && x < hl[1] ? ';7' : '');
       if (s !== last) {
         out += `${ESC}${s}m`;
         last = s;
@@ -221,6 +226,9 @@ export function runPinned(o) {
   const lastRefresh = new Map();
   let setup = null; // { name, child, term } while an agy setup screen is shown
   let hits = []; // clickable regions of the last frame: {row, x1, x2, action}
+  let sel = null; // { a:{x,y}, b:{x,y}, dragging } — x = 0-based column in Claude's area, y = absolute buffer line (buf.viewportY + row)
+  const debugInputFile = process.env.JARMANA_DEBUG_INPUT ? join(JARMANA_HOME, 'input-debug.log') : null;
+  const dbg = (kind, data) => { if (!debugInputFile) return; try { appendFileSync(debugInputFile, `${new Date().toISOString()} ${kind} ${JSON.stringify(data)}\n`, 'utf8'); } catch { /* ignore */ } };
 
   const cache = new Map();
   const cached = (key, ms, fn) => {
@@ -549,6 +557,45 @@ export function runPinned(o) {
   let scheduled = false;
   let closed = false;
   const write = (s) => out.write(s);
+  const forwardClipboard = (t) =>
+    t.parser.registerOscHandler(52, (data) => {
+      if (!closed) write(`\x1b]52;${data}\x07`);
+      return true;
+    });
+  forwardClipboard(term);
+
+  function selBounds() {
+    if (!sel) return null;
+    const { a, b } = sel;
+    return a.y < b.y || (a.y === b.y && a.x <= b.x) ? { s: a, e: b } : { s: b, e: a };
+  }
+
+  function selectionText(t) {
+    const b = selBounds();
+    if (!b) return '';
+    const { s, e } = b;
+    const buf = t.buffer.active;
+    let out = '';
+    for (let y = s.y; y <= e.y; y++) {
+      const line = buf.getLine(y);
+      if (!line) continue;
+      const sc = y === s.y ? s.x : 0;
+      const ec = y === e.y ? e.x + 1 : L.ccols;
+      const piece = line.translateToString(true, sc, ec);
+      if (y > s.y && !line.isWrapped) out += '\n';
+      out += piece;
+    }
+    return out;
+  }
+
+  function copySelection(t) {
+    const text = selectionText(t);
+    if (!text) return false;
+    write(osc52(text));
+    writeClipboard(text);
+    note(gray(`copied ${[...text].length} characters`));
+    return true;
+  }
 
   /** Outer terminal modes: Claude's (or agy's) modes, plus mouse reporting always on so Jarmana is clickable. */
   function syncModes(t) {
@@ -558,13 +605,14 @@ export function runPinned(o) {
       2004: m.bracketedPasteMode,
       1004: m.sendFocusMode,
       1000: true, // clicks + wheel, always (Jarmana's buttons)
-      1002: m.mouseTrackingMode === 'drag',
+      1002: m.mouseTrackingMode !== 'any',
       1003: m.mouseTrackingMode === 'any',
       1006: true, // SGR mouse encoding
     };
     let s = '';
     for (const [k, v] of Object.entries(want)) if (modes[k] !== v) s += `${ESC}?${k}${v ? 'h' : 'l'}`;
     modes = want;
+    if (s) dbg('modes', s);
     return s;
   }
 
@@ -595,8 +643,11 @@ export function runPinned(o) {
     const side = L.panelW
       ? panelRows(L.panelW, L.crows, (i, action) => newHits.push({ row: L.H + i + 1, x1: L.ccols + 2, x2: cols, action }))
       : null;
+    const sb = selBounds();
     for (let y = 0; y < L.crows; y++) {
-      let s = renderRow(buf.getLine(buf.viewportY + y), L.ccols, cell);
+      const abs = buf.viewportY + y;
+      const hl = sb && abs >= sb.s.y && abs <= sb.e.y ? [abs === sb.s.y ? sb.s.x : 0, abs === sb.e.y ? sb.e.x + 1 : L.ccols] : null;
+      let s = renderRow(buf.getLine(abs), L.ccols, cell, hl);
       if (side) s += gray('│') + side[y];
       screen.push(s);
     }
@@ -635,8 +686,10 @@ export function runPinned(o) {
   // ----- agy setup screen (the user completes agy's first-run screens themselves) -----
   function openSetup(name) {
     if (setup) return;
+    sel = null;
     if (M.open) closeManager();
     const t = newTerm({ cols: L.ccols, rows: L.crows });
+    forwardClipboard(t);
     const c = pty.spawn(resolveBin('agy'), [], { name: 'xterm-256color', cols: L.ccols, rows: L.crows, cwd: o.cwd, env: profileEnv(name), ...PTY_EXTRA });
     c.onData((d) => t.write(d, schedule));
     t.onData((d) => c.write(d));
@@ -644,6 +697,7 @@ export function runPinned(o) {
     c.onExit(() => {
       if (setup?.child !== c) return;
       setup = null;
+      sel = null;
       t.dispose();
       note(gray(`agy closed for ${name} · checking its usage…`));
       render(true);
@@ -860,8 +914,8 @@ export function runPinned(o) {
   function onMouse(b, x, y, press) {
     const wheel = b & 64;
     const motion = b & 32;
-    // Jarmana's own areas: the top section and the side panel react to left-button presses
-    if (y <= L.H || x > L.ccols) {
+    // Jarmana's own areas: the top section and the side panel react to left-button presses (unless a selection drag is in progress)
+    if ((y <= L.H || x > L.ccols) && !sel?.dragging) {
       if (press && !wheel && !motion && (b & 3) === 0) {
         const h = hits.find((r) => r.row === y && x >= r.x1 && x <= r.x2);
         if (h) act(h.action);
@@ -872,10 +926,43 @@ export function runPinned(o) {
     const { child: c, term: t } = active();
     const by = y - L.H;
     if (t.modes.mouseTrackingMode !== 'none') {
-      if (motion && t.modes.mouseTrackingMode === 'vt200') return;
+      if (y <= L.H || x > L.ccols) return; // only reachable mid-drag
+      if (motion && !['drag', 'any'].includes(t.modes.mouseTrackingMode)) return;
       c.write(`\x1b[<${b};${x};${by}${press ? 'M' : 'm'}`);
-    } else if (wheel && press) {
-      c.write((b & 1) === 0 ? '\x1b[5~' : '\x1b[6~'); // app doesn't track the mouse: wheel = Page Up / Page Down
+    } else if (wheel) {
+      if (press) c.write((b & 1) === 0 ? '\x1b[5~' : '\x1b[6~'); // app doesn't track the mouse: wheel = Page Up / Page Down
+    } else {
+      const buf = t.buffer.active;
+      const pt = () => ({
+        x: Math.max(0, Math.min(L.ccols - 1, x - 1)),
+        y: buf.viewportY + Math.max(0, Math.min(L.crows - 1, by - 1)),
+      });
+      if ((b & 3) === 0 && !motion && press) {
+        const p = pt();
+        sel = { a: p, b: p, dragging: true };
+        schedule();
+      } else if (motion && (b & 3) === 0 && sel?.dragging) {
+        sel.b = pt();
+        schedule();
+      } else if (!press && sel?.dragging) {
+        sel.dragging = false;
+        if (sel.a.x === sel.b.x && sel.a.y === sel.b.y) sel = null;
+        else copySelection(t);
+        schedule();
+      } else if ((b & 3) === 2 && press && !motion) {
+        if (sel && copySelection(t)) {
+          sel = null;
+          schedule();
+        } else {
+          readClipboard().then((s) => {
+            if (!s || closed) return;
+            dbg('rclick-paste', s.length);
+            const { child: c, term: tt } = active();
+            const body = normalizePaste(s);
+            c.write(tt.modes.bracketedPasteMode ? `\x1b[200~${body}\x1b[201~` : body);
+          });
+        }
+      }
     }
   }
 
@@ -888,11 +975,13 @@ export function runPinned(o) {
   term.onTitleChange((title) => !closed && write(`\x1b]0;${title.replace(/[\x00-\x1f\x7f]/g, '')}\x07`)); // tab title, as in plain claude
 
   const onInput = (d) => {
+    dbg('in', d);
     const toks = d.match(KEY_RE) || [];
     let fwd = '';
     const target = () => (setup ? setup.child : child);
     const flush = () => {
-      if (fwd && !M.open) target().write(fwd);
+      if (fwd && !M.open) { dbg('fwd', fwd); target().write(fwd); }
+      else if (fwd) dbg('dropped', fwd);
       fwd = '';
     };
     for (const t of toks) {
@@ -925,12 +1014,17 @@ export function runPinned(o) {
         schedule();
         continue;
       }
+      if (sel && t !== '\x1b[I' && t !== '\x1b[O') {
+        sel = null;
+        schedule();
+      }
       fwd += t;
     }
     flush();
   };
 
   const onResize = () => {
+    sel = null;
     cols = out.columns || cols;
     rows = out.rows || rows;
     render(true);

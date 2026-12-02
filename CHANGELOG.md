@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-02
+
+### Added
+
+- Set `JARMANA_DEBUG_INPUT=1` to log raw keyboard input, what is forwarded to Claude, and terminal mode changes to `input-debug.log` in Jarmana's home folder, for diagnosing paste and key problems.
+
+### Fixed
+
+- Copy and paste inside Jarmana: dragging in Claude's area selects and copies text, right-click pastes, and clipboard copies made by Claude Code (OSC 52) now reach the terminal.
+
 ## [1.1.0] - 2026-12-02
 
 ### Added
