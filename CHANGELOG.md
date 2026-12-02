@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Usage limits no longer turn into "usage unavailable" after Jarmana has been open for a while. Each check now runs in its own short-lived process that is always killed afterwards, a failed check keeps the last good numbers (shown in yellow as stale) instead of erasing them, failures are retried after 30 s, 2 min and 5 min, reset countdowns are stored as absolute times, and Jarmana windows share a per-account lock. The `/usage` screen reader waits for agy to settle, re-sends the command once if it was swallowed, and reads the full scrollback. Failed checks save agy's screen in `quota.json` for diagnosis.
+- `gemini_capacity` now reports when each account's usage was read and whether the reading is stale.
+
 ### Changed
 
 - Claude no longer writes code inside Jarmana. The orchestrator prompt now enforces a fixed loop: Claude plans, Gemini agents write the code (`accept-edits`), a separate Gemini reviewer agent checks it, Claude confirms with `git diff` and tests, and fixes go back to Gemini until it passes.

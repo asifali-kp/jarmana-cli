@@ -22,7 +22,7 @@ jarmana --plain    # no pinned header; handy for debugging terminal issues
 - `bin/jarmana.mjs` - CLI entry point and subcommands (`accounts`, `login`, `setup`, ...).
 - `src/launch.mjs`, `src/pinned.mjs` - runs the real Claude Code in a pseudo-terminal with a pinned header.
 - `src/mcp-server.mjs`, `src/agy.mjs`, `src/jobs.mjs` - the MCP server and the Gemini agent pool built on `agy`.
-- `src/profiles.mjs`, `src/quota.mjs`, `src/statusline.mjs`, `src/setup.mjs`, `src/paths.mjs`, `src/banner.mjs` - accounts, usage, status line, tool installation, paths and branding.
+- `src/profiles.mjs`, `src/quota.mjs`, `src/quota-check.mjs`, `src/statusline.mjs`, `src/setup.mjs`, `src/paths.mjs`, `src/banner.mjs` - accounts, usage, status line, tool installation, paths and branding.
 
 ## Coding conventions
 

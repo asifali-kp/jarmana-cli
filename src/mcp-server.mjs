@@ -28,6 +28,8 @@ server.tool(
         slots: a.max,
         fiveHourLeftPct: q?.status === 'ok' ? q.fiveHour?.pct ?? null : null,
         weeklyLeftPct: q?.status === 'ok' ? q.weekly?.pct ?? null : null,
+        usageReadAt: q?.status === 'ok' ? q.at : null,
+        usageStale: q?.stale ? true : undefined,
       };
     });
     const total = pool.reduce((s, a) => s + a.slots, 0);

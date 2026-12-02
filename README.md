@@ -235,7 +235,15 @@ Agents are told to use their file tools and not shell commands, because agy's he
 
 ### Usage limits
 
-Jarmana opens agy for each account in a hidden terminal, runs `/usage` and reads the 5-hour and weekly limits. This costs no tokens. It checks at start if the last check is older than 10 minutes, every 15 minutes, a few seconds after an agent finishes, and on `Ctrl+Q R`. agy reaches that screen only after its first-run Terms screen is done for the account. Until then the header shows "finish agy setup (Ctrl+Q G)".
+Jarmana opens agy for each account in a hidden terminal, runs `/usage` and reads the 5-hour and weekly limits. This costs no tokens. It checks at start if the last good reading is older than 10 minutes, every 15 minutes, 3 seconds after an agent finishes, and on `Ctrl+Q R`. agy reaches that screen only after its first-run Terms screen is done for the account. Until then the header shows "finish agy setup (Ctrl+Q G)".
+
+The check is built to stay reliable in long sessions:
+
+- **Isolated:** every check runs in its own short-lived process (`src/quota-check.mjs`) with a fresh pseudo-terminal, and that process and everything it started are always killed afterwards. A window that has been open for hours checks exactly like a new one.
+- **Never loses a good reading:** if a check fails, the last numbers stay on screen in yellow and the session line shows "N stale, retrying". Reset countdowns are stored as absolute times, so they stay correct.
+- **Retries quickly:** a failed check is retried after 30 seconds, 2 minutes and 5 minutes, then on the regular 15-minute cycle.
+- **One check per account:** Jarmana windows share a lock per account, so two windows never open agy for the same account at once.
+- **Diagnosable:** a failed check stores agy's last screen in `~/.agent-harness/profiles/<name>/quota.json` (`screen`, `lastError`).
 
 If an agent's account hits a usage limit, the agent fails and the failure is reported. It is **not** moved to another account to get around the limit.
 
@@ -251,7 +259,8 @@ src/
   mcp-server.mjs     MCP tools: run_agents, gemini_capacity, get_job
   agy.mjs            Runs agy per account; slot locks and load-based assignment
   profiles.mjs       Account profiles, isolated homes, sign-in flows
-  quota.mjs          Reads usage limits from agy's /usage screen
+  quota.mjs          Reads usage limits from agy's /usage screen (stale-safe, retried)
+  quota-check.mjs    Runs one usage check in its own short-lived process
   jobs.mjs           Job records (one JSON file per task) and per-account stats
   setup.mjs          Finds or installs claude and agy; PATH handling
   banner.mjs         JARMANA logo

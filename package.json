@@ -30,7 +30,7 @@
   },
   "scripts": {
     "start": "node bin/jarmana.mjs",
-    "check": "node --check bin/jarmana.mjs && node --check bin/postinstall.mjs && node --check src/paths.mjs && node --check src/banner.mjs && node --check src/profiles.mjs && node --check src/jobs.mjs && node --check src/agy.mjs && node --check src/mcp-server.mjs && node --check src/launch.mjs && node --check src/statusline.mjs && node --check src/pinned.mjs && node --check src/quota.mjs && node --check src/setup.mjs",
+    "check": "node --check bin/jarmana.mjs && node --check bin/postinstall.mjs && node --check src/paths.mjs && node --check src/banner.mjs && node --check src/profiles.mjs && node --check src/jobs.mjs && node --check src/agy.mjs && node --check src/mcp-server.mjs && node --check src/launch.mjs && node --check src/statusline.mjs && node --check src/pinned.mjs && node --check src/quota.mjs && node --check src/quota-check.mjs && node --check src/setup.mjs",
     "pack": "npm pack --pack-destination dist",
     "postinstall": "node bin/postinstall.mjs"
   },

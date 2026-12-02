@@ -17,7 +17,7 @@ import { SMALL_COLORS, SMALL_LINES, SMALL_WIDTH } from './banner.mjs';
 import { createProfile, listProfiles, openUrl, profileEnv, removeProfile, resolveBin, startLogin, updateProfile } from './profiles.mjs';
 import { listJobs, statsByProfile } from './jobs.mjs';
 import { slotsInUse } from './agy.mjs';
-import { onboardingComplete, readQuota, refreshQuota } from './quota.mjs';
+import { onboardingComplete, readQuota, refreshQuota, resetLeft } from './quota.mjs';
 
 const require = createRequire(import.meta.url);
 const pty = require('@lydell/node-pty');
@@ -105,7 +105,6 @@ const ago = (iso, end) => {
   const s = Math.max(0, Math.round(((end ? Date.parse(end) : Date.now()) - Date.parse(iso)) / 1000));
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s` : `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60)}m`;
 };
-const compactReset = (r) => (r || '').replace(/\s+/g, '');
 
 function bar(pct, width) {
   if (pct == null) return gray('·'.repeat(width));
@@ -246,20 +245,34 @@ export function runPinned(o) {
   };
 
   // ----- usage refresh (agy /usage in a hidden terminal; no tokens) -----
+  // A failed check is retried after 30 s, 2 min and 5 min; after that the regular 15-minute cycle takes over.
+  const RETRY_MS = [30_000, 120_000, 300_000];
+  const retryTimers = new Map();
   async function refresh(name, force = false) {
-    if (refreshing.has(name)) return;
-    const savedAt = Date.parse(readQuota(name)?.at || 0) || 0;
-    if (!force && Date.now() - Math.max(lastRefresh.get(name) || 0, savedAt) < 10 * 60 * 1000) return;
+    if (refreshing.has(name) || closed) return;
+    const q = readQuota(name);
+    const good = q?.status === 'ok' && !q.stale;
+    // A good reading is fresh for 10 minutes; a failed or stale one is retried soon, not after 10 minutes.
+    const lastAt = Date.parse((good ? q.at : q?.checkedAt || q?.at) || 0) || 0;
+    if (!force && Date.now() - Math.max(lastRefresh.get(name) || 0, lastAt) < (good ? 10 * 60 * 1000 : RETRY_MS[0])) return;
+    clearTimeout(retryTimers.get(name));
+    retryTimers.delete(name);
     refreshing.add(name);
     schedule();
+    let rec = null;
     try {
-      await refreshQuota(name);
+      rec = await refreshQuota(name);
+    } catch {
+      /* treated as a failed check below */
     } finally {
       refreshing.delete(name);
       lastRefresh.set(name, Date.now());
       cache.delete(`q:${name}`);
       schedule();
     }
+    const failed = !rec || rec.status === 'error' || rec.stale;
+    const n = rec?.failures || 1;
+    if (failed && !closed && n <= RETRY_MS.length) retryTimers.set(name, setTimeout(() => refresh(name, true), RETRY_MS[n - 1]));
   }
   async function refreshAll(force) {
     for (const p of listProfiles()) if (p.signedIn) await refresh(p.name, force);
@@ -303,8 +316,10 @@ export function runPinned(o) {
       if (!p.signedIn) five = gray('signed out · Ctrl+Q S');
       else if (q?.status === 'setup' || (!q && !onboardingComplete(p.name))) five = col('33', 'finish agy setup (Ctrl+Q G) to see limits');
       else if (q?.status === 'ok') {
-        five = `${bar(q.fiveHour?.pct, BAR)} ${fit(q.fiveHour?.pct != null ? `${Math.round(q.fiveHour.pct)}%` : '?', 4)} ${gray(fit(compactReset(q.fiveHour?.resets), 7))}`;
-        week = `${bar(q.weekly?.pct, BAR)} ${fit(q.weekly?.pct != null ? `${Math.round(q.weekly.pct)}%` : '?', 4)} ${gray(fit(compactReset(q.weekly?.resets), 8))}`;
+        // A stale reading (last check failed) keeps its numbers, in yellow; the session line says how old they are.
+        const pctTxt = (l) => { const t = fit(l?.pct != null ? `${Math.round(l.pct)}%` : '?', 4); return q.stale ? col('33', t) : t; };
+        five = `${bar(q.fiveHour?.pct, BAR)} ${pctTxt(q.fiveHour)} ${gray(fit(resetLeft(q.fiveHour), 7))}`;
+        week = `${bar(q.weekly?.pct, BAR)} ${pctTxt(q.weekly)} ${gray(fit(resetLeft(q.weekly), 8))}`;
       } else if (q?.status === 'error') five = col('31', fit(`usage unavailable (${q.error || 'error'})`, BAR + 12));
       else five = gray(refreshing.has(p.name) ? 'checking…' : 'not checked yet · Ctrl+Q R');
       const t = td[p.name];
@@ -328,13 +343,15 @@ export function runPinned(o) {
     const newTok = js.reduce((a, j) => a + Math.max(0, (j.tokens || 0) - (j.cachedTokens || 0)), 0);
     const cachedTok = js.reduce((a, j) => a + (j.cachedTokens || 0), 0);
     const ages = ps.map((p) => quota(p.name)?.at).filter(Boolean).sort();
+    const stale = ps.filter((p) => quota(p.name)?.stale).length;
     lines.push(
       fit(
         `${gray('session')} ${js.length} agent${js.length === 1 ? '' : 's'}` +
           (run ? col('33', ` · ${run} running`) : '') +
           ` ${gray('·')} ${kfmt(newTok)} new ${gray(`/ ${kfmt(cachedTok)} cached`)}` +
           (failed ? col('31', ` · ${failed} failed`) : '') +
-          (ages.length ? gray(`   usage checked ${ago(ages[0])} ago`) : ''),
+          (ages.length ? gray(`   usage checked ${ago(ages[0])} ago`) : '') +
+          (stale ? col('33', ` · ${stale} stale, retrying`) : ''),
         w,
       ),
     );
@@ -944,6 +961,7 @@ export function runPinned(o) {
       clearInterval(tick);
       clearInterval(periodic);
       clearTimeout(startRefresh);
+      for (const t of retryTimers.values()) clearTimeout(t);
       M.login?.cancel();
       closeSetup();
       out.off('resize', onResize);
