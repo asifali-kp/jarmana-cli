@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
+### Added
+
+- Isolated git worktrees per `accept-edits` Gemini writer (seeded with uncommitted and untracked files), keeping the main working tree untouched until merged.
+- Per-task diffs and lifecycle tools: `merge_job`, `discard_job`, `undo_job`, `get_job { diff: true }`, and `jarmana jobs show|merge|discard|undo <id>`.
+- Built-in reviewer agent (`review: true` on `run_agents` or in `.jarmana.json`) returning `VERDICT: PASS` or `VERDICT: FAIL`.
+- `PreToolUse` shell-write guard hook (`src/guard.mjs`) blocking file-writing `Bash`/`PowerShell` commands when edit enforcement is active.
+- Per-project `.jarmana.json` configuration (`check`, `checkTimeoutSec`, `effort`, `model`, `maxAgents`, `allowedPaths`, `worktrees`, `review`, `notify`, `claudeEdits`).
+- Per-agent `model` selection on `run_agents` (and default `model` in `.jarmana.json`).
+- Automatic single retry when an agent returns an empty answer or no result.
+- Desktop notifications for `run_agents` batches taking longer than 60 seconds (`JARMANA_NO_NOTIFY=1` to disable).
+- `jarmana stats [--days N] [--by account|day|model]` backed by append-only `history.jsonl`.
+- Background npm update check (at most once every 24 hours; `JARMANA_NO_UPDATE_CHECK=1` to disable) and `jarmana --version` / `-v` / `version`.
+- Pluggable worker registry (`src/workers.mjs`) for registering additional worker CLIs.
+- `npm test` suite using `node:test`, plus automatic file discovery in `npm run check` (`scripts/check.mjs`).
+
 ### Fixed
 
 - Usage limits no longer turn into "usage unavailable" after Jarmana has been open for a while. Each check now runs in its own short-lived process that is always killed afterwards, a failed check keeps the last good numbers (shown in yellow as stale) instead of erasing them, failures are retried after 30 s, 2 min and 5 min, reset countdowns are stored as absolute times, and Jarmana windows share a per-account lock. The `/usage` screen reader waits for agy to settle, re-sends the command once if it was swallowed, and reads the full scrollback. Failed checks save agy's screen in `quota.json` for diagnosis.

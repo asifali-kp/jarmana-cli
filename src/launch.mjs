@@ -11,6 +11,8 @@ import { JARMANA_HOME, RUN_DIR, ensureDirs } from './paths.mjs';
 import { printBanner } from './banner.mjs';
 import { listProfiles } from './profiles.mjs';
 import { pruneJobs } from './jobs.mjs';
+import { loadConfig } from './config.mjs';
+import { checkForUpdate, readCachedUpdate } from './update-check.mjs';
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 
@@ -19,9 +21,9 @@ You think, decide and verify. ALL code is written by Gemini agents running on An
 
 HARD RULES
 - Never write or edit code or project files yourself. Your Edit, Write and NotebookEdit tools are disabled in
-  Jarmana. Do not work around that with shell commands (no echo/cat/sed/tee/redirects/scripts that write files),
-  and do not hand coding work to your own Claude subagents (Agent tool). Every change to the code is made by a
-  Gemini agent via mcp__jarmana__run_agents with mode "accept-edits", no matter how small.
+  Jarmana, and shell commands that write files are blocked by a hook. Do not work around that with scripts or
+  your own Claude subagents (Agent tool). Every change to the code is made by a Gemini agent via
+  mcp__jarmana__run_agents with mode "accept-edits", no matter how small.
 - You may read files, search, and run shell commands that do not modify source: tests, builds, linters, type
   checks, git status/diff/log. Committing or pushing only when the user asks.
 - If no Gemini capacity is available (no signed-in accounts, or an account hit a usage limit), stop and tell the
@@ -31,29 +33,37 @@ THE LOOP (every coding task)
 1. THINK: read the relevant code yourself (or with read-only "plan" agents for wide sweeps). Decide scope,
    approach, file layout, interfaces and trade-offs. Gemini agents decide nothing.
 2. HAND OFF: check mcp__jarmana__gemini_capacity, then call mcp__jarmana__run_agents with mode "accept-edits".
-   Each agent gets a complete spec: goal, exact files it may touch, the chosen approach, function signatures and
-   behaviour, constraints and style, edge cases, and what to report back. Split independent files across agents
-   so they run in parallel; never give two agents overlapping files.
-3. REVIEW WITH A SUB-AGENT: after the writers finish, start a separate Gemini reviewer agent (mode "plan",
-   effort "medium" or higher) that did not write the code. Give it the spec and the changed files and ask for
-   concrete defects: bugs, spec mismatches, missed edge cases, security issues, broken callers.
-4. CONFIRM: read the diff yourself (git diff), run the tests/checks, and weigh the reviewer's findings. You decide
-   what is a real problem.
-5. UPDATE: send every accepted fix back to a Gemini agent ("accept-edits") as a precise spec, then repeat steps 3-4
-   until the change is correct and the checks pass. Only then report the result to the user, including what
-   the reviewer found and what was fixed.
+   accept-edits agents run in isolated git worktrees, so parallel writers never collide and nothing reaches the
+   user's files until merged. Each agent gets a complete spec: goal, exact files it may touch, the chosen
+   approach, function signatures and behaviour, constraints and style, edge cases, and what to report back.
+   Pass review: true to get an automatic reviewer (or start one yourself).
+3. REVIEW: the run_agents result includes changed files, the project's check command result (.jarmana.json "check"),
+   and the reviewer's VERDICT; use mcp__jarmana__get_job { id, diff: true } to read the full diff.
+4. CONFIRM: decide; mcp__jarmana__merge_job applies a change to the user's tree, mcp__jarmana__discard_job drops it,
+   and mcp__jarmana__undo_job reverts a merged change. After merging, run the tests/checks yourself and weigh the
+   reviewer's findings.
+5. UPDATE: send every accepted fix back as a new accept-edits agent (they start from the current tree, so merge
+   first what you keep), then repeat steps 3-4 until the change is correct and the checks pass. Only then report
+   the result to the user, including what the reviewer found and what was fixed.
 
 Gemini agent notes:
 - Jarmana assigns every agent to one of the user's Antigravity accounts automatically and queues any beyond the
   free slots, so you never pick accounts. Size batches to gemini_capacity.
-- Agents cannot run shell commands; you run tests and checks yourself.
-- Each agent costs ~11.6k tokens of fixed overhead: give each a coherent chunk, name exact files. Keep effort
-  "low" for straightforward edits, higher for hard reasoning and for reviews.`;
+- Agents cannot run shell commands; you run tests and checks yourself. Empty answers are retried once automatically.
+- Each agent costs ~11.6k tokens of fixed overhead: give each a coherent chunk, name exact files. You can set the
+  model per agent (model field). Keep effort "low" for straightforward edits, higher for hard reasoning and reviews.`;
 
 export const CLAUDE_WRITE_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
-export const JARMANA_TOOLS = ['mcp__jarmana__gemini_capacity', 'mcp__jarmana__run_agents', 'mcp__jarmana__get_job'];
+export const JARMANA_TOOLS = [
+  'mcp__jarmana__gemini_capacity',
+  'mcp__jarmana__run_agents',
+  'mcp__jarmana__get_job',
+  'mcp__jarmana__merge_job',
+  'mcp__jarmana__discard_job',
+  'mcp__jarmana__undo_job',
+];
 
-function writeRunFiles(session, cwd, withStatusLine) {
+function writeRunFiles(session, cwd, withStatusLine, cfg) {
   ensureDirs();
   const env = { JARMANA_SESSION: session, JARMANA_CWD: cwd, JARMANA_HOME };
   const mcp = join(RUN_DIR, `mcp-${session}.json`);
@@ -62,13 +72,32 @@ function writeRunFiles(session, cwd, withStatusLine) {
     JSON.stringify({ mcpServers: { jarmana: { command: process.execPath, args: [join(SRC, 'mcp-server.mjs')], env } } }, null, 2),
   );
   const settings = join(RUN_DIR, `settings-${session}.json`);
-  const q = (p) => `"${p.replace(/\\/g, '/')}"`;
+  const q =
+    process.platform === 'win32'
+      ? (p) => `"${p.replace(/\\/g, '/')}"`
+      : (p) => `'${p.replace(/'/g, "'\\''")}'`;
+  const permissions = cfg?.claudeEdits
+    ? { allow: JARMANA_TOOLS }
+    : { allow: JARMANA_TOOLS, deny: CLAUDE_WRITE_TOOLS };
+  const hooks = cfg?.claudeEdits
+    ? {}
+    : {
+        hooks: {
+          PreToolUse: [
+            {
+              matcher: 'Bash|PowerShell',
+              hooks: [{ type: 'command', command: `${q(process.execPath)} ${q(join(SRC, 'guard.mjs'))}` }],
+            },
+          ],
+        },
+      };
   writeFileSync(
     settings,
     JSON.stringify(
       {
         // Claude is the architect/reviewer only: all code is written by Gemini agents.
-        permissions: { allow: JARMANA_TOOLS, deny: CLAUDE_WRITE_TOOLS },
+        permissions,
+        ...hooks,
         // The pinned header already shows Gemini status; the status line is only for --plain / non-pinned runs.
         ...(withStatusLine
           ? { statusLine: { type: 'command', command: `${q(process.execPath)} ${q(join(SRC, 'statusline.mjs'))}`, padding: 0 } }
@@ -99,17 +128,28 @@ function cleanEnv() {
  * @param {{cwd:string, claudeArgs:string[], plain?:boolean}} o
  */
 export async function launchClaude({ cwd, claudeArgs, plain = false }) {
+  checkForUpdate().catch(() => {});
+  const cfg = loadConfig(cwd);
   const session = randomUUID().slice(0, 8);
   const headless = claudeArgs.includes('-p') || claudeArgs.includes('--print');
   const pinned = !plain && !headless && process.stdout.isTTY && process.stdin.isTTY;
-  const { mcp, settings } = writeRunFiles(session, cwd, !pinned);
+  const { mcp, settings } = writeRunFiles(session, cwd, !pinned, cfg);
   pruneJobs(7);
 
+  const systemPrompt = cfg.claudeEdits
+    ? `${ORCHESTRATOR_PROMPT}\n\nNote: this project enables .jarmana.json claudeEdits, so Claude is allowed to edit files itself, though delegating to Gemini agents is still preferred.`
+    : ORCHESTRATOR_PROMPT;
+
   const args = [...claudeArgs];
-  const mi = args.indexOf('--model');
-  const model = mi >= 0 ? args[mi + 1] : 'opus';
-  if (mi < 0) args.unshift('--model', 'opus');
-  args.push('--mcp-config', mcp, '--settings', settings, '--append-system-prompt', ORCHESTRATOR_PROMPT);
+  const mi = args.findIndex((a) => a === '--model' || a.startsWith('--model='));
+  let model = 'opus';
+  if (mi >= 0) {
+    const val = args[mi].startsWith('--model=') ? args[mi].slice('--model='.length) : args[mi + 1];
+    if (val) model = val;
+  } else {
+    args.unshift('--model', 'opus');
+  }
+  args.push('--mcp-config', mcp, '--settings', settings, '--append-system-prompt', systemPrompt);
 
   const env = {
     ...cleanEnv(),
@@ -126,22 +166,31 @@ export async function launchClaude({ cwd, claudeArgs, plain = false }) {
   // Interactive terminal and not -p/--print: pin the JARMANA header above Claude Code's fullscreen UI.
   if (pinned) {
     const { runPinned } = await import('./pinned.mjs');
+    const displayModel = model ? model.charAt(0).toUpperCase() + model.slice(1) : 'Opus';
     const code = await runPinned({
       args,
       cwd,
       env: { ...env, CLAUDE_CODE_NO_FLICKER: '1' },
-      info: { model: model.charAt(0).toUpperCase() + model.slice(1), session },
+      info: { model: displayModel, session },
     });
     process.off('SIGINT', ignore);
     return code;
   }
 
   printBanner(process.stdout.columns || 100);
+  if (cfg.warnings.length) {
+    for (const w of cfg.warnings) console.log(`\x1b[33m  ${w}\x1b[0m`);
+    console.log('');
+  }
   const ps = listProfiles();
   const signed = ps.filter((p) => p.signedIn).length;
   console.log(
     `\x1b[90m  Gemini accounts: ${ps.length ? `${signed}/${ps.length} signed in (${ps.map((p) => p.name).join(', ')})` : 'none yet. Add one: jarmana accounts add <name> --role "..."'}\x1b[0m\n`,
   );
+  const upd = readCachedUpdate();
+  if (upd?.newer) {
+    console.log(`\x1b[90m  Update available: ${upd.latest} (you have ${upd.current}). npm i -g jarmana\x1b[0m\n`);
+  }
 
   const code = await new Promise((resolve) => {
     const child = spawn('claude', args, {

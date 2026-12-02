@@ -5,6 +5,8 @@
 **The real Claude Code terminal, with a pool of Gemini subagents. Claude thinks and reviews. Gemini writes all the code.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![npm version](https://img.shields.io/npm/v/jarmana)](https://www.npmjs.com/package/jarmana)
+[![npm downloads](https://img.shields.io/npm/dm/jarmana)](https://www.npmjs.com/package/jarmana)
 [![Node >=20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#requirements)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/nudgeacademy/jarmana-cli/pulls)
@@ -17,7 +19,7 @@
 
 ## What is Jarmana?
 
-Jarmana is a Node.js CLI that launches the **real, unmodified, interactive Claude Code** (`claude`) inside a pseudo-terminal and pins a JARMANA header above it. The header shows your Gemini agents, their live usage limits and a key bar. Jarmana also gives Claude an MCP server (`jarmana`) with three tools, `run_agents`, `gemini_capacity` and `get_job`. With them, Claude can dispatch Gemini subagents through the Antigravity CLI (`agy`). The agents run across a pool of **your own signed-in Google accounts**, each with its own concurrency slots.
+Jarmana is a Node.js CLI that launches the **real, unmodified, interactive Claude Code** (`claude`) inside a pseudo-terminal and pins a JARMANA header above it. The header shows your Gemini agents, their live usage limits and a key bar. Jarmana also gives Claude an MCP server (`jarmana`) with tools (`run_agents`, `gemini_capacity`, `get_job`, `merge_job`, `discard_job`, `undo_job`) so Claude can dispatch Gemini subagents through the Antigravity CLI (`agy`), review isolated diffs, and merge or revert changes. The agents run across a pool of **your own signed-in Google accounts**, each with its own concurrency slots.
 
 ## Why
 
@@ -57,6 +59,17 @@ The mockup is illustrative. Exact contents depend on terminal size and your acco
 - ⌨️ **One leader key.** `Ctrl+Q` plus a letter, or a mouse click. Every other key goes to Claude Code.
 - 🛡️ **Read-only by default.** Agents run in `plan` mode (research and reviews) unless Claude sends an implementation spec as `accept-edits`.
 - 📦 **One-step installers** for Windows, macOS and Linux. They install Node, Claude Code and Antigravity CLI if missing.
+- **Isolated worktrees per Gemini writer.** `accept-edits` agents run in isolated git worktrees seeded with your uncommitted and untracked files, so nothing touches your working tree until merged.
+- **Built-in reviewer agent.** Pass `review: true` (or set it in `.jarmana.json`) to run a separate Gemini reviewer on the diff and return `VERDICT: PASS` or `FAIL`.
+- **Shell-write guard hook.** A `PreToolUse` hook blocks file-writing `Bash` and `PowerShell` commands in addition to denying Claude's `Edit`, `Write` and `NotebookEdit` tools.
+- **Per-project `.jarmana.json`.** Configure a project `check` command, `allowedPaths`, default `model` and `effort`, `maxAgents`, `worktrees`, `review`, `notify` and `claudeEdits`.
+- **Per-task diffs with merge, discard and undo.** Inspect diffs with `get_job { diff: true }` or `jarmana jobs show <id>`, then apply, drop or revert them.
+- **Model per agent.** Pick a specific `agy` model ID per agent in `run_agents` or set a project default.
+- **Automatic retry of empty answers.** Agents that return an empty answer or no result are retried once automatically with a reminder to use file tools only.
+- **Desktop notifications for long batches.** `run_agents` batches taking over 60 seconds send a desktop notification when finished.
+- **`jarmana stats`.** View task counts, failures, rate limits, retries, tokens and average duration by account, day or model.
+- **Update notice.** Checks npm in the background at most once every 24 hours and prints a notice when a newer version is available.
+- **Pluggable workers.** Worker CLIs are registered through `src/workers.mjs` (`agy` by default), making it straightforward to add new worker kinds.
 
 ## Requirements
 
@@ -69,6 +82,12 @@ Jarmana does not start without `claude` and `agy`. If either is missing, it inst
 
 ## Installation
 
+```sh
+npm install -g jarmana
+```
+
+The postinstall step installs Claude Code and Antigravity CLI if they are missing. Set `JARMANA_SKIP_SETUP=1` to skip it. Run `jarmana setup` at any time to check or repair your install.
+
 ### From source
 
 ```sh
@@ -79,22 +98,22 @@ npm link
 jarmana setup
 ```
 
-`npm install` also runs a postinstall step. For a global install, that step installs Claude Code and Antigravity CLI if they are missing. For a plain local install, it does nothing. Set `JARMANA_SKIP_SETUP=1` to skip it. Run `jarmana setup` at any time to check or repair your install.
+For a plain local install (`npm install` without `-g`), the postinstall step is a no-op.
 
 ### Packaged installer
 
 Build the package once on any machine with Node 20+:
 
 ```sh
-npm run pack        # writes dist/jarmana-0.3.0.tgz
+npm run pack        # writes dist/jarmana-0.4.0.tgz
 ```
 
 Copy that file together with `install.cmd`, `install.ps1` and `install.sh` (or the whole folder), then run:
 
 | System | Run |
 | --- | --- |
-| Windows | double-click `install.cmd`, or `powershell -ExecutionPolicy Bypass -File install.ps1 [path\to\jarmana-0.3.0.tgz]` |
-| macOS / Linux | `bash install.sh [path/to/jarmana-0.3.0.tgz]` |
+| Windows | double-click `install.cmd`, or `powershell -ExecutionPolicy Bypass -File install.ps1 [path\to\jarmana-0.4.0.tgz]` |
+| macOS / Linux | `bash install.sh [path/to/jarmana-0.4.0.tgz]` |
 
 <details>
 <summary>What the installer does</summary>
@@ -106,7 +125,7 @@ Copy that file together with `install.cmd`, `install.ps1` and `install.sh` (or t
    - **Antigravity CLI** from `antigravity.google/cli/install.sh` or `install.ps1`.
 4. Checks both versions.
 
-`npm install -g jarmana-0.3.0.tgz` on its own also works, because its postinstall step installs the two CLIs. To skip that step, set `JARMANA_SKIP_SETUP=1`.
+`npm install -g jarmana-0.4.0.tgz` on its own also works, because its postinstall step installs the two CLIs. To skip that step, set `JARMANA_SKIP_SETUP=1`.
 
 </details>
 
@@ -155,6 +174,12 @@ jarmana --model sonnet
 | `jarmana accounts set <name> --max N` | Change how many agents run at once on that account. |
 | `jarmana accounts remove <name>` | Delete the account and its saved sign-in. |
 | `jarmana jobs` | List the 30 most recent Gemini tasks. |
+| `jarmana jobs show <id>` | Show task details, output, check, review and diff. |
+| `jarmana jobs merge <id> [--force]` | Merge an isolated task's patch into the repository. `--force` overrides `allowedPaths` restrictions. |
+| `jarmana jobs discard <id>` | Discard an unmerged isolated task's changes and remove its worktree. |
+| `jarmana jobs undo <id>` | Revert a previously merged task's patch. |
+| `jarmana stats [--days N] [--by account\|day\|model]` | Show task and token stats (default: 7 days, grouped by `account`). |
+| `jarmana --version` / `version` / `-v` | Print the Jarmana version. |
 
 ### Keys
 
@@ -186,7 +211,7 @@ In pinned mode the terminal's own scrollback is not used. Scroll inside Claude C
 flowchart LR
     U([You]) --> P["Jarmana pinned UI<br/>header, key bar, panel"]
     P --> C["claude<br/>in a node-pty pseudo-terminal"]
-    C -->|MCP| M["MCP server 'jarmana'<br/>run_agents, gemini_capacity, get_job"]
+    C -->|MCP| M["MCP server 'jarmana'<br/>run_agents, gemini_capacity, get_job,<br/>merge_job, discard_job, undo_job"]
     M --> S{"Slot assignment<br/>least-loaded account"}
     S --> A1["agy as acct1<br/>own home + token"]
     S --> A2["agy as acct2<br/>own home + token"]
@@ -215,12 +240,32 @@ Inside Jarmana, Claude is the architect and reviewer, never the coder. Every cod
 | Step | Who | What happens |
 | --- | --- | --- |
 | 1. Think | Claude | Reads the code, decides scope, approach, files and interfaces. |
-| 2. Hand off | Gemini (`accept-edits`) | Writers get a complete spec and implement it, in parallel on separate files. |
-| 3. Review | Gemini reviewer (`plan`) | A separate agent that did not write the code checks it against the spec. |
-| 4. Confirm | Claude | Reads `git diff`, runs tests and checks, decides which findings are real. |
-| 5. Update | Gemini (`accept-edits`) | Fixes go back as precise specs; steps 3–4 repeat until it passes. |
+| 2. Hand off | Gemini (`accept-edits`) | Writers run in isolated git worktrees (seeded with your uncommitted and untracked files), so parallel writers never collide and nothing touches your files yet. |
+| 3. Check & Review | Jarmana + Gemini reviewer | If `.jarmana.json` defines `check`, Jarmana runs it in the worktree and returns the result. With `review: true`, Jarmana starts a separate reviewer agent (`plan`) and returns `VERDICT: PASS` or `VERDICT: FAIL`. |
+| 4. Confirm | Claude | Inspects the diff with `get_job { id, diff: true }`, then calls `merge_job` to apply the patch (or `discard_job` to drop it). `undo_job` reverts a merged patch. |
+| 5. Update | Gemini (`accept-edits`) | Accepted fixes go back as new `accept-edits` specs on the updated tree; steps 3–4 repeat until checks pass and the review is clean. |
 
-**How it is enforced:** Jarmana's settings deny Claude's `Edit`, `Write` and `NotebookEdit` tools, and the system prompt forbids writing files through shell commands or through Claude's own subagents. Claude can still run tests, builds and `git`. Shell writes are blocked by instruction, not by a sandbox. If no Gemini capacity is available, Claude stops and tells you instead of writing the code itself. The same rules apply with `--plain` and `-p`, because they come from the launch settings, not the pinned header.
+In folders that are not a git repository (or have no commits yet), `accept-edits` agents fall back to editing files in place.
+
+**How it is enforced:** Jarmana's launch settings deny Claude's `Edit`, `Write` and `NotebookEdit` tools, and register a `PreToolUse` guard hook (`src/guard.mjs`) on `Bash` and `PowerShell` that blocks file-writing shell commands. If no Gemini capacity is available, Claude stops and tells you instead of writing the code itself. The same rules apply with `--plain` and `-p`, because they come from the launch settings, not the pinned header. Setting `claudeEdits: true` in `.jarmana.json` turns enforcement off.
+
+| Blocked by `guard.mjs` | Allowed by `guard.mjs` |
+| --- | --- |
+| `echo "hi" > out.txt` (file redirection) | `npm test` (running tests, builds, linters) |
+| `sed -i 's/a/b/' app.js` (`sed -i` in-place edit) | `git diff` (read-only git inspection) |
+| `rm old.js` (`rm`, `cp`, `mv`, `tee`, etc.) | `npm run build > /dev/null 2>&1` (null/fd redirection) |
+| `git checkout -- app.js` (`git apply`, `restore`, `clean`, `checkout --`) | `grep "a > b" app.js` (quoted `>` is ignored) |
+
+### MCP tools
+
+| Tool | Parameters | Description |
+| --- | --- | --- |
+| `run_agents` | `agents`: array of `{ name, prompt, mode?, effort?, model?, isolate?, review? }` (1–32) | Run Gemini agents in parallel across the account pool. `mode` is `"plan"` (default) or `"accept-edits"`; `effort` defaults to `"low"` (`low`, `medium`, `high`, `xhigh`, `max`); `model` overrides the `agy` model ID; `isolate` controls git worktree isolation (`true` by default for `accept-edits` in git repos); `review` runs a separate reviewer agent on the patch. |
+| `gemini_capacity` | _(none)_ | List signed-in accounts, running agents, free slots, and each account's remaining 5-hour and weekly usage. |
+| `get_job` | `id`, `diff?` | Return the full JSON record for a job. Pass `diff: true` to include the captured patch. |
+| `merge_job` | `id`, `force?` | Apply an isolated job's patch to the main working tree and remove its worktree. `force: true` overrides `allowedPaths` restrictions. |
+| `discard_job` | `id` | Drop an unmerged isolated job's changes and remove its worktree. |
+| `undo_job` | `id` | Reverse-apply a previously merged job's patch. |
 
 ### Modes
 
@@ -247,25 +292,56 @@ The check is built to stay reliable in long sessions:
 
 If an agent's account hits a usage limit, the agent fails and the failure is reported. It is **not** moved to another account to get around the limit.
 
+## Project configuration
+
+Add an optional `.jarmana.json` file in your project root to configure checks, path restrictions, worktrees, reviews and defaults:
+
+```json
+{
+  "check": "npm test",
+  "checkTimeoutSec": 600,
+  "effort": "low",
+  "model": null,
+  "maxAgents": null,
+  "allowedPaths": ["src/", "test/"],
+  "worktrees": true,
+  "review": false,
+  "notify": true,
+  "claudeEdits": false
+}
+```
+
+See [docs/configuration.md](docs/configuration.md) for the full reference, glob syntax, validation warnings and examples.
+
 ## Project structure
 
 ```text
 bin/
-  jarmana.mjs        CLI entry: launch, setup, login, accounts, jobs
+  jarmana.mjs        CLI entry: launch, setup, login, accounts, jobs, stats, version
   postinstall.mjs    Installs Claude Code and agy after a global npm install
 src/
   launch.mjs         Starts claude with --mcp-config, --settings and --append-system-prompt
   pinned.mjs         Pinned header, key bar, accounts manager and sub-agents panel
-  mcp-server.mjs     MCP tools: run_agents, gemini_capacity, get_job
-  agy.mjs            Runs agy per account; slot locks and load-based assignment
+  mcp-server.mjs     MCP tools: run_agents, gemini_capacity, get_job, merge_job, discard_job, undo_job
+  agy.mjs            Runs agy per account; slot locks, worktrees, retries and load-based assignment
+  workers.mjs        Pluggable worker CLI registry (ships with 'agy')
+  worktree.mjs       Isolated git worktrees, patch capture, merge, undo and project check runner
+  guard.mjs          PreToolUse hook blocking file-writing shell commands
+  config.mjs         Per-project .jarmana.json loader and allowedPaths glob matcher
   profiles.mjs       Account profiles, isolated homes, sign-in flows
   quota.mjs          Reads usage limits from agy's /usage screen (stale-safe, retried)
   quota-check.mjs    Runs one usage check in its own short-lived process
   jobs.mjs           Job records (one JSON file per task) and per-account stats
+  history.mjs        Append-only history.jsonl logger and stats summary formatter
+  notify.mjs         Best-effort desktop notifications for long batches
+  update-check.mjs   Cached 24-hour npm update check
   setup.mjs          Finds or installs claude and agy; PATH handling
   banner.mjs         JARMANA logo
   statusline.mjs     Claude Code status line (used only with --plain)
   paths.mjs          Data folder locations
+scripts/
+  check.mjs          Syntax-checks every .mjs file in bin/ and src/
+test/                node:test test suite
 install.sh / install.ps1 / install.cmd   Packaged installers
 ```
 
@@ -275,10 +351,13 @@ Jarmana keeps all of its data in `~/.agent-harness`. Set `JARMANA_HOME` to use a
 
 ```text
 ~/.agent-harness/
-  profiles/<name>/    profile.json, quota.json, home/ (the account's own home; token under home/.gemini)
-  jobs/               one JSON file per Gemini task (pruned after 7 days)
+  profiles/<name>/    profile.json, quota.json, quota.lock, home/ (the account's own home; token under home/.gemini)
+  jobs/               one JSON file and optional <id>.patch per Gemini task (pruned after 7 days)
+  worktrees/          temporary git worktrees for isolated accept-edits jobs
   slots/              lock files for per-account concurrency
   run/                per-session MCP and settings files
+  history.jsonl       append-only job history for `jarmana stats`
+  update-check.json   cached npm version check (24-hour TTL)
   setup.json          result of the last `jarmana setup`
 ```
 
@@ -286,6 +365,8 @@ Jarmana keeps all of its data in `~/.agent-harness`. Set `JARMANA_HOME` to use a
 | --- | --- |
 | `JARMANA_HOME` | Data folder. Default `~/.agent-harness`. |
 | `JARMANA_SKIP_SETUP=1` | Skip the postinstall step that installs Claude Code and agy. |
+| `JARMANA_NO_UPDATE_CHECK=1` | Disable the background npm update check. |
+| `JARMANA_NO_NOTIFY=1` | Disable desktop notifications for long `run_agents` batches. |
 | `MCP_TOOL_TIMEOUT` | MCP tool timeout in ms. Jarmana defaults it to `3600000`, since Gemini jobs can take many minutes. |
 | `--plain` | Start Claude Code directly in the terminal: banner printed once, no pinned header. A status line shows Gemini status instead. |
 | `-p` / `--print` | Headless runs always start Claude directly, without the pinned header. |
@@ -343,9 +424,10 @@ Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Before openin
 
 ```sh
 npm run check
+npm test
 ```
 
-This syntax-checks every source file. Please keep changes small and focused, and describe how you tested them.
+This syntax-checks every source file and runs the test suite. Please keep changes small and focused, and describe how you tested them.
 
 ## License
 

@@ -1,0 +1,73 @@
+# Project configuration (`.jarmana.json`)
+
+Jarmana looks for an optional `.jarmana.json` file in the project root (the working directory where `jarmana` is started). All keys are optional; omitted or invalid keys fall back to their defaults.
+
+## Keys
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `check` | `string \| null` | `null` | Shell command run in a writer's isolated worktree after it finishes with non-empty changes (for example `"npm test"`). Runs with `CI=1` and returns pass/fail, exit code, duration, and the last 4000 characters of output. |
+| `checkTimeoutSec` | `number` | `600` | Timeout in seconds for the `check` command. Must be a finite number greater than `0`. |
+| `effort` | `string` | `"low"` | Default reasoning effort passed to `agy` when an agent does not specify `effort`. Valid values: `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`. |
+| `model` | `string \| null` | `null` | Default `agy` model ID used when an agent does not specify `model` (for example `"gemini-4-hydrogen-high"`). `null` uses `agy`'s default model. |
+| `maxAgents` | `number \| null` | `null` | Maximum number of agents allowed in a single `run_agents` call. Must be a positive integer. `null` uses the tool's built-in limit (32). |
+| `allowedPaths` | `string[] \| null` | `null` | Repo-relative glob patterns restricting which files an isolated writer may modify. If a job touches files outside these patterns, `merge_job` and `jarmana jobs merge` refuse unless `force: true` / `--force` is passed. `null` or `[]` allows all paths. |
+| `worktrees` | `boolean` | `true` | Whether `accept-edits` agents run in isolated git worktrees by default (in git repositories with at least one commit). Can be overridden per agent via `isolate`. |
+| `review` | `boolean` | `false` | Whether `accept-edits` agents with non-empty patches automatically trigger a separate Gemini reviewer agent (`mode: "plan"`, `effort: "medium"`). Can be overridden per agent via `review`. |
+| `notify` | `boolean` | `true` | Whether to send a desktop notification when a `run_agents` batch takes longer than 60 seconds. Set `JARMANA_NO_NOTIFY=1` to disable globally. |
+| `claudeEdits` | `boolean` | `false` | When `true`, turns off edit enforcement: Claude's `Edit`, `Write`, and `NotebookEdit` tools are not denied and the `PreToolUse` shell-write guard hook is omitted. |
+
+## `allowedPaths` glob syntax
+
+Paths are matched relative to the repository root. Backslashes (`\`) are normalized to `/`, and leading `./` prefixes are stripped.
+
+| Pattern | Matches | Example |
+| --- | --- | --- |
+| `*` | Any characters except `/` | `src/*.mjs` matches `src/config.mjs`, not `src/sub/a.mjs` |
+| `?` | A single character except `/` | `file-?.txt` matches `file-1.txt` |
+| `**/` | Zero or more directory segments | `**/test/*.mjs` matches `test/a.mjs` and `pkg/test/a.mjs` |
+| `**` | Any characters across directories | `src/**` matches `src/a.mjs` and `src/sub/b.mjs` |
+| Trailing `/` | Shorthand for `/**` | `src/` is treated as `src/**` |
+
+## Validation warnings
+
+If `.jarmana.json` contains invalid JSON, is not a JSON object, has unknown keys, or has a value of the wrong type, Jarmana records a warning and falls back to the default value for that key (or all keys if the file cannot be parsed).
+
+Warnings are surfaced in two places:
+
+- Printed in yellow at startup when running in `--plain` or headless (`-p`) mode.
+- Prepended as `Config warnings: ...` to the `run_agents` MCP tool response.
+
+## Examples
+
+### Node.js project with `npm test`
+
+```json
+{
+  "check": "npm run check && npm test",
+  "checkTimeoutSec": 300,
+  "review": true,
+  "allowedPaths": ["src/", "test/", "bin/"]
+}
+```
+
+### Python project with `pytest` and `allowedPaths`
+
+```json
+{
+  "check": "pytest -q",
+  "effort": "medium",
+  "maxAgents": 4,
+  "allowedPaths": ["app/**", "tests/*.py", "pyproject.toml"]
+}
+```
+
+### Let Claude edit directly
+
+```json
+{
+  "claudeEdits": true,
+  "worktrees": false,
+  "notify": false
+}
+```

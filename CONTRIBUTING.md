@@ -19,10 +19,12 @@ jarmana --plain    # no pinned header; handy for debugging terminal issues
 
 ## Project layout
 
-- `bin/jarmana.mjs` - CLI entry point and subcommands (`accounts`, `login`, `setup`, ...).
-- `src/launch.mjs`, `src/pinned.mjs` - runs the real Claude Code in a pseudo-terminal with a pinned header.
-- `src/mcp-server.mjs`, `src/agy.mjs`, `src/jobs.mjs` - the MCP server and the Gemini agent pool built on `agy`.
-- `src/profiles.mjs`, `src/quota.mjs`, `src/quota-check.mjs`, `src/statusline.mjs`, `src/setup.mjs`, `src/paths.mjs`, `src/banner.mjs` - accounts, usage, status line, tool installation, paths and branding.
+- `bin/jarmana.mjs` - CLI entry point and subcommands (`accounts`, `login`, `setup`, `jobs`, `stats`, ...).
+- `src/launch.mjs`, `src/pinned.mjs`, `src/guard.mjs` - runs Claude Code in a pseudo-terminal with a pinned header and enforces edit rules via settings and the `PreToolUse` hook.
+- `src/mcp-server.mjs`, `src/agy.mjs`, `src/workers.mjs`, `src/worktree.mjs`, `src/jobs.mjs`, `src/history.mjs` - the MCP server, pluggable worker registry, Gemini agent pool, isolated worktrees, job records, and stats history.
+- `src/config.mjs`, `src/profiles.mjs`, `src/quota.mjs`, `src/quota-check.mjs`, `src/statusline.mjs`, `src/setup.mjs`, `src/notify.mjs`, `src/update-check.mjs`, `src/paths.mjs`, `src/banner.mjs` - `.jarmana.json` config, accounts, usage, status line, tool installation, notifications, update checks, paths, and branding.
+- `scripts/check.mjs` - syntax check script for `bin/` and `src/`.
+- `test/` - `node:test` test suite.
 
 ## Coding conventions
 
@@ -31,15 +33,32 @@ jarmana --plain    # no pinned header; handy for debugging terminal issues
 - Jarmana must work on Windows, macOS and Linux. Use `node:path` for paths, avoid shell-specific assumptions, and handle platform differences explicitly. If you touch terminal or PTY code, please test in Windows Terminal as well as a Unix terminal if you can.
 - Keep comments short and explain why, not what.
 
-## Checks
+## Checks and tests
 
-There is no test suite. Before opening a PR run:
+Before opening a PR run:
 
 ```sh
 npm run check
+npm test
 ```
 
-This runs `node --check` on every file. If you add a new file under `src/` (or `bin/`), add it to the `check` script in `package.json` too.
+- `npm run check` runs `scripts/check.mjs`, which finds and syntax-checks (`node --check`) every `.mjs` file in `bin/` and `src/` automatically.
+- `npm test` runs `node --test test/` using Node's built-in test runner. Because `src/paths.mjs` reads `JARMANA_HOME` when first imported, any test that touches Jarmana's data directory should set `process.env.JARMANA_HOME` to a temporary directory before dynamically importing `src/` modules.
+
+## Adding a worker kind
+
+`src/workers.mjs` provides a pluggable worker registry. Today Jarmana ships with `'agy'`. To add another worker kind, call `registerWorker(worker)` with a descriptor object:
+
+```js
+registerWorker({
+  kind: 'my-worker',
+  bin: 'my-worker-cli',
+  preamble: '...',
+  buildArgs(task) { /* return CLI args array */ },
+  parseLine(line) { /* return { result }, { step, tokens }, or null */ },
+  describeStep(step) { /* return short human-readable step string or null */ },
+});
+```
 
 ## Commit messages
 

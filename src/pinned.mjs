@@ -18,6 +18,7 @@ import { createProfile, listProfiles, openUrl, profileEnv, removeProfile, resolv
 import { listJobs, statsByProfile } from './jobs.mjs';
 import { slotsInUse } from './agy.mjs';
 import { onboardingComplete, readQuota, refreshQuota, resetLeft } from './quota.mjs';
+import { readCachedUpdate } from './update-check.mjs';
 
 const require = createRequire(import.meta.url);
 const pty = require('@lydell/node-pty');
@@ -344,6 +345,7 @@ export function runPinned(o) {
     const cachedTok = js.reduce((a, j) => a + (j.cachedTokens || 0), 0);
     const ages = ps.map((p) => quota(p.name)?.at).filter(Boolean).sort();
     const stale = ps.filter((p) => quota(p.name)?.stale).length;
+    const upd = cached('update', 60000, readCachedUpdate);
     lines.push(
       fit(
         `${gray('session')} ${js.length} agent${js.length === 1 ? '' : 's'}` +
@@ -351,7 +353,8 @@ export function runPinned(o) {
           ` ${gray('·')} ${kfmt(newTok)} new ${gray(`/ ${kfmt(cachedTok)} cached`)}` +
           (failed ? col('31', ` · ${failed} failed`) : '') +
           (ages.length ? gray(`   usage checked ${ago(ages[0])} ago`) : '') +
-          (stale ? col('33', ` · ${stale} stale, retrying`) : ''),
+          (stale ? col('33', ` · ${stale} stale, retrying`) : '') +
+          (upd?.newer ? col('33', ` · update ${upd.latest} available: npm i -g jarmana`) : ''),
         w,
       ),
     );

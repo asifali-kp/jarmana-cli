@@ -24,4 +24,5 @@ jobs:
         env:
           JARMANA_SKIP_SETUP: '1'
       - run: npm run check
+      - run: npm test
       - run: npm pack --dry-run

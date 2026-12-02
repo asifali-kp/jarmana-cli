@@ -45,7 +45,18 @@ export function pruneJobs(days) {
   for (const f of readdirSync(JOBS_DIR)) {
     const p = join(JOBS_DIR, f);
     try {
-      if (statSync(p).mtimeMs < cutoff) rmSync(p, { force: true });
+      if (statSync(p).mtimeMs >= cutoff) continue;
+      if (f.endsWith('.patch')) {
+        const jsonPath = join(JOBS_DIR, `${f.slice(0, -6)}.json`);
+        let jsonPruned = false;
+        try {
+          jsonPruned = statSync(jsonPath).mtimeMs < cutoff;
+        } catch {
+          jsonPruned = true; // .json no longer exists
+        }
+        if (!jsonPruned) continue;
+      }
+      rmSync(p, { force: true });
     } catch {
       /* already gone */
     }

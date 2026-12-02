@@ -1,6 +1,6 @@
 {
   "name": "jarmana",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Jarmana: the real Claude Code terminal, with Opus coordinating Gemini subagents on Antigravity accounts.",
   "keywords": [
     "claude",
@@ -30,9 +30,11 @@
   },
   "scripts": {
     "start": "node bin/jarmana.mjs",
-    "check": "node --check bin/jarmana.mjs && node --check bin/postinstall.mjs && node --check src/paths.mjs && node --check src/banner.mjs && node --check src/profiles.mjs && node --check src/jobs.mjs && node --check src/agy.mjs && node --check src/mcp-server.mjs && node --check src/launch.mjs && node --check src/statusline.mjs && node --check src/pinned.mjs && node --check src/quota.mjs && node --check src/quota-check.mjs && node --check src/setup.mjs",
+    "check": "node scripts/check.mjs",
     "pack": "npm pack --pack-destination dist",
-    "postinstall": "node bin/postinstall.mjs"
+    "postinstall": "node bin/postinstall.mjs",
+    "test": "node --test",
+    "prepublishOnly": "npm run check && npm test"
   },
   "engines": {
     "node": ">=20"
