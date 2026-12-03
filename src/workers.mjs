@@ -2,7 +2,9 @@
 //
 // Today Jarmana ships with one worker kind: 'agy' (Antigravity CLI).
 // To add another worker kind, implement a descriptor with:
-//   { kind, bin, preamble, buildArgs(task), parseLine(line), describeStep(step) }
+//   { kind, bin, preamble, buildArgs(task), buildStdin?(task), parseLine(line), describeStep(step) }
+// `buildStdin` is optional: when present its string is written to the child's stdin and stdin is
+// closed; use it to pass the prompt off the command line (Windows caps command lines at ~32K chars).
 // and register it with registerWorker(worker). Account profiles can then carry a `kind`
 // field to select which worker runs on them.
 
@@ -53,15 +55,18 @@ const agyWorker = {
   preamble: AGY_PREAMBLE,
   buildArgs(task) {
     const args = [
-      '-p', AGY_PREAMBLE + task.prompt,
-      '--mode', task.mode || 'plan',
+      '--input-format', 'stream-json',
       '--output-format', 'stream-json',
+      '--mode', task.mode || 'plan',
       '--print-timeout', task.timeout || '20m',
       // Low effort by default: same answers on routine tasks with ~90% less thinking/output (measured). Claude can raise it.
       '--effort', task.effort || 'low',
     ];
     if (task.model) args.push('--model', task.model);
     return args;
+  },
+  buildStdin(task) {
+    return JSON.stringify({ event: 'user', message: { content: AGY_PREAMBLE + task.prompt } }) + '\n';
   },
   describeStep: describeAgyStep,
   parseLine(line) {

@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-03
+
+### Fixed
+
+- Gemini agents no longer fail with "Prompt too long for the Windows command line": Jarmana now sends each agent's prompt to `agy` on standard input (`--input-format stream-json`) instead of as a `-p` argument, so prompts have no length limit.
+
 ## [1.1.1] - 2026-12-02
 
 ### Added

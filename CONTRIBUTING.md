@@ -55,6 +55,7 @@ registerWorker({
   bin: 'my-worker-cli',
   preamble: '...',
   buildArgs(task) { /* return CLI args array */ },
+  buildStdin(task) { /* optional: return text written to stdin (e.g. the prompt) */ },
   parseLine(line) { /* return { result }, { step, tokens }, or null */ },
   describeStep(step) { /* return short human-readable step string or null */ },
 });

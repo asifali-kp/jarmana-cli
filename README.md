@@ -105,15 +105,15 @@ For a plain local install (`npm install` without `-g`), the postinstall step is 
 Build the package once on any machine with Node 20+:
 
 ```sh
-npm run pack        # writes dist/jarmana-1.1.1.tgz
+npm run pack        # writes dist/jarmana-1.1.2.tgz
 ```
 
 Copy that file together with `install.cmd`, `install.ps1` and `install.sh` (or the whole folder), then run:
 
 | System | Run |
 | --- | --- |
-| Windows | double-click `install.cmd`, or `powershell -ExecutionPolicy Bypass -File install.ps1 [path\to\jarmana-1.1.1.tgz]` |
-| macOS / Linux | `bash install.sh [path/to/jarmana-1.1.1.tgz]` |
+| Windows | double-click `install.cmd`, or `powershell -ExecutionPolicy Bypass -File install.ps1 [path\to\jarmana-1.1.2.tgz]` |
+| macOS / Linux | `bash install.sh [path/to/jarmana-1.1.2.tgz]` |
 
 <details>
 <summary>What the installer does</summary>
@@ -125,7 +125,7 @@ Copy that file together with `install.cmd`, `install.ps1` and `install.sh` (or t
    - **Antigravity CLI** from `antigravity.google/cli/install.sh` or `install.ps1`.
 4. Checks both versions.
 
-`npm install -g jarmana-1.1.1.tgz` on its own also works, because its postinstall step installs the two CLIs. To skip that step, set `JARMANA_SKIP_SETUP=1`.
+`npm install -g jarmana-1.1.2.tgz` on its own also works, because its postinstall step installs the two CLIs. To skip that step, set `JARMANA_SKIP_SETUP=1`.
 
 </details>
 

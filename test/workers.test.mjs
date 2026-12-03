@@ -24,6 +24,10 @@ describe('workers registry and agy worker', () => {
     const w = getWorker();
 
     const baseArgs = w.buildArgs({ prompt: 'do work' });
+    assert.equal(baseArgs.includes('-p'), false);
+    assert.equal(baseArgs[baseArgs.indexOf('--input-format') + 1], 'stream-json');
+    assert.equal(baseArgs[baseArgs.indexOf('--output-format') + 1], 'stream-json');
+    assert.equal(baseArgs.some((a) => a.includes('do work')), false);
     assert.equal(baseArgs[baseArgs.indexOf('--mode') + 1], 'plan');
     assert.equal(baseArgs[baseArgs.indexOf('--effort') + 1], 'low');
     assert.equal(baseArgs.includes('--model'), false);
@@ -37,6 +41,25 @@ describe('workers registry and agy worker', () => {
     assert.equal(fullArgs[fullArgs.indexOf('--mode') + 1], 'accept-edits');
     assert.equal(fullArgs[fullArgs.indexOf('--effort') + 1], 'high');
     assert.equal(fullArgs[fullArgs.indexOf('--model') + 1], 'gemini-2.5-pro');
+  });
+
+  it('sends the prompt on stdin as a stream-json user message', () => {
+    const w = getWorker();
+    const line = w.buildStdin({ prompt: 'do work' });
+    assert.ok(line.endsWith('\n'));
+    assert.equal(line.indexOf('\n'), line.length - 1);
+    const parsed = JSON.parse(line);
+    assert.equal(parsed.event, 'user');
+    assert.ok(parsed.message.content.startsWith(w.preamble));
+    assert.ok(parsed.message.content.endsWith('do work'));
+  });
+
+  it('round-trips a 100000-char prompt intact through buildStdin', () => {
+    const w = getWorker();
+    const bigPrompt = 'x'.repeat(100000);
+    const line = w.buildStdin({ prompt: bigPrompt });
+    const parsed = JSON.parse(line);
+    assert.equal(parsed.message.content, w.preamble + bigPrompt);
   });
 
   it('parses result, step_update with tokens, and returns null for non-JSON lines', () => {

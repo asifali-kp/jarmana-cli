@@ -144,15 +144,6 @@ export async function runAgyTask(task) {
 
   try {
     const worker = getWorker(task.worker || 'agy');
-    const fullPrompt = (worker.preamble || '') + task.prompt;
-    if (process.platform === 'win32' && fullPrompt.length > 30000) {
-      Object.assign(job, {
-        status: 'failed',
-        error: `Prompt too long for the Windows command line (${fullPrompt.length} chars, max 30000). Shorten the spec or let the agent read the files itself.`,
-      });
-      safeWrite(job);
-      return job;
-    }
 
     if (!poolStatus().length) {
       Object.assign(job, { status: 'failed', error: 'No signed-in Antigravity accounts. Add one in Jarmana with Ctrl+Q N.' });
@@ -226,11 +217,9 @@ export async function runAgyTask(task) {
       let priorCached = 0;
 
       async function runOnce(prompt) {
-        const promptLen = ((worker.preamble || '') + prompt).length;
-        if (process.platform === 'win32' && promptLen > 30000) {
-          throw new Error(`Prompt too long for the Windows command line (${promptLen} chars, max 30000). Shorten the spec or let the agent read the files itself.`);
-        }
-        const args = worker.buildArgs({ ...task, prompt, mode: job.mode });
+        const taskForWorker = { ...task, prompt, mode: job.mode };
+        const args = worker.buildArgs(taskForWorker);
+        const input = worker.buildStdin ? worker.buildStdin(taskForWorker) : null;
         let result = null;
         const stepTokens = new Map();
         let attemptTokens = 0;
@@ -240,7 +229,11 @@ export async function runAgyTask(task) {
           return total;
         };
         const { code, stdout, stderr } = await new Promise((resolvePromise) => {
-          const child = spawn(worker.bin, args, { cwd: runCwd, env: profileEnv(account), stdio: ['ignore', 'pipe', 'pipe'] });
+          const child = spawn(worker.bin, args, {
+            cwd: runCwd,
+            env: profileEnv(account),
+            stdio: [input != null ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+          });
           child.stdout.setEncoding('utf8');
           child.stderr.setEncoding('utf8');
           let out = '';
@@ -292,6 +285,10 @@ export async function runAgyTask(task) {
             if (rem) consumeLine(rem);
             resolvePromise({ code: c, stdout: out, stderr: err });
           });
+          if (input != null && child.stdin) {
+            child.stdin.on('error', () => {});
+            child.stdin.end(input, 'utf8');
+          }
         });
         return { code, stdout, stderr, result, attemptTokens: result?.usage?.total_tokens ?? attemptTokens };
       }
