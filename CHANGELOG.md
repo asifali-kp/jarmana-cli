@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-04
+
+### Added
+
+- `jarmana init [--mcp] [--force] [--dry-run]`: detects the project's linter (oxlint, ESLint, Biome) and test runner (Vitest, Jest, npm test) and writes a `.jarmana.json` whose check runs only on the files an agent changed; monorepos get a longer check timeout. `--mcp` adds the Serena and ast-grep code-intelligence MCP servers to the project's `.mcp.json` without overwriting existing entries.
+- `{files}` placeholder in the `check` command: replaced with the agent's changed files (quoted, relative to the project folder); the check is skipped when there are none.
+- Claude is told to prefer code-intelligence MCP tools (Serena, ast-grep) for navigating large repos.
+
+### Security
+
+- Serena's file-editing and shell tools (e.g. `replace_symbol_body`, `create_text_file`, `execute_shell_command`) are denied to Claude, so adding Serena cannot bypass the rule that all code is written by Gemini agents.
+
 ## [1.2.0] - 2026-12-04
 
 ### Added

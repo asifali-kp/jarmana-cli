@@ -4,6 +4,7 @@
 //   jarmana [--cwd <project>] [--plain] [any claude args]   start Claude Code inside Jarmana (--plain: no pinned header)
 //                                                 e.g. jarmana --continue, jarmana --model sonnet, jarmana "fix the bug"
 //   jarmana setup                                 install Claude Code and Antigravity CLI if missing
+//   jarmana init [--cwd <project>] [--mcp] [--force] [--dry-run]   write .jarmana.json for a project (--mcp: add Serena + ast-grep to .mcp.json)
 //   jarmana login claude                          sign Claude Code in
 //   jarmana accounts                              list Antigravity accounts
 //   jarmana accounts add <name> [--max 1]        (an Antigravity account for the agent pool)
@@ -220,6 +221,25 @@ try {
     } else {
       const label = by === 'day' ? 'DAY' : by === 'model' ? 'MODEL' : 'ACCOUNT';
       console.log(formatTable(summarize(entries, by), label));
+    }
+  } else if (cmd === 'init') {
+    const cwd = resolve(flag('cwd', process.cwd()));
+    const force = has('force');
+    const mcp = has('mcp');
+    const dryRun = has('dry-run');
+    const { runInit } = await import('../src/init.mjs');
+    const res = runInit(cwd, { force, mcp, dryRun });
+    if (dryRun) {
+      console.log('Dry run: nothing was written.');
+    } else {
+      for (const p of res.written) console.log(`  wrote ${p}`);
+    }
+    for (const s of res.skipped) console.log(`  skipped ${s}`);
+    console.log('\nConfig:');
+    console.log(JSON.stringify(res.config, null, 2));
+    if (res.notes.length) {
+      console.log('\nNotes:');
+      for (const n of res.notes) console.log(`  - ${n}`);
     }
   } else {
     // Everything else goes to Claude Code unchanged.

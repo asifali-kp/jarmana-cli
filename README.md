@@ -73,6 +73,8 @@ The mockup is illustrative. Exact contents depend on terminal size and your acco
 - **Dependencies in agent worktrees.** Git-ignored `node_modules` folders are linked into each writer's worktree (`linkDeps`, on by default), so check commands like `vitest` run there; links are never part of the change.
 - **Non-blocking checks.** The project `check` command runs without freezing Jarmana, and a timeout stops the whole process tree.
 - **Release gate.** `npm run verify` runs the syntax check, tests and an install test of the packed npm package before every publish (see docs/releasing.md).
+- **`jarmana init`.** Detects the project's linter and test runner and writes a `.jarmana.json` whose check runs only on the files an agent changed (`{files}`); `--mcp` adds the Serena and ast-grep code-intelligence MCP servers.
+- **Safe code intelligence.** Serena's editing and shell tools are blocked for Claude, so all code is still written by Gemini agents.
 
 ## Requirements
 
@@ -108,15 +110,15 @@ For a plain local install (`npm install` without `-g`), the postinstall step is 
 Build the package once on any machine with Node 20+:
 
 ```sh
-npm run pack        # writes dist/jarmana-1.2.0.tgz
+npm run pack        # writes dist/jarmana-1.3.0.tgz
 ```
 
 Copy that file together with `install.cmd`, `install.ps1` and `install.sh` (or the whole folder), then run:
 
 | System | Run |
 | --- | --- |
-| Windows | double-click `install.cmd`, or `powershell -ExecutionPolicy Bypass -File install.ps1 [path\to\jarmana-1.2.0.tgz]` |
-| macOS / Linux | `bash install.sh [path/to/jarmana-1.2.0.tgz]` |
+| Windows | double-click `install.cmd`, or `powershell -ExecutionPolicy Bypass -File install.ps1 [path\to\jarmana-1.3.0.tgz]` |
+| macOS / Linux | `bash install.sh [path/to/jarmana-1.3.0.tgz]` |
 
 <details>
 <summary>What the installer does</summary>
@@ -128,7 +130,7 @@ Copy that file together with `install.cmd`, `install.ps1` and `install.sh` (or t
    - **Antigravity CLI** from `antigravity.google/cli/install.sh` or `install.ps1`.
 4. Checks both versions.
 
-`npm install -g jarmana-1.2.0.tgz` on its own also works, because its postinstall step installs the two CLIs. To skip that step, set `JARMANA_SKIP_SETUP=1`.
+`npm install -g jarmana-1.3.0.tgz` on its own also works, because its postinstall step installs the two CLIs. To skip that step, set `JARMANA_SKIP_SETUP=1`.
 
 </details>
 
@@ -170,6 +172,7 @@ jarmana --model sonnet
 | --- | --- |
 | `jarmana [--cwd <dir>] [--plain] [claude args]` | Start Claude Code inside Jarmana. Opus is the default model unless you pass `--model`. |
 | `jarmana setup` | Check Node, install Claude Code and Antigravity CLI if missing. |
+| `jarmana init [--cwd <project>] [--mcp] [--force] [--dry-run]` | Detect the project's linter and test runner and write `.jarmana.json` (and optionally `.mcp.json` with `--mcp`). |
 | `jarmana login claude` | Start Claude Code so you can `/login`, then `/exit` to come back. |
 | `jarmana accounts` / `accounts list` | List accounts with sign-in state, email and agents at once. |
 | `jarmana accounts add <name> [--max N]` | Add an account and sign it in. Name: lowercase letters, digits and dashes, up to 32 characters. |

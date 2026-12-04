@@ -21,6 +21,7 @@ process.env.JARMANA_HOME = tempHome;
 const {
   capturePatch,
   createWorktree,
+  expandCheckCommand,
   mergeJob,
   removeWorktree,
   runCheck,
@@ -368,5 +369,66 @@ describe('worktree', { skip: !hasGit ? 'git not available' : false }, () => {
     assert.equal(patchText.includes('node_modules'), false);
 
     removeWorktree({ worktree: wt });
+  });
+});
+
+describe('expandCheckCommand', () => {
+  it('returns command unchanged when {files} placeholder is absent', () => {
+    assert.deepEqual(expandCheckCommand('npm test', ['a.js']), { command: 'npm test', skip: false });
+  });
+
+  it('returns skip: true when files is empty', () => {
+    assert.deepEqual(
+      expandCheckCommand('npx oxlint {files}', []),
+      { command: 'npx oxlint {files}', skip: true },
+    );
+  });
+
+  it('quotes spaces and single quotes on posix', () => {
+    assert.deepEqual(
+      expandCheckCommand('oxlint {files}', ['a b.js', "it's.js"], { platform: 'linux' }),
+      { command: "oxlint 'a b.js' 'it'\\''s.js'", skip: false },
+    );
+  });
+
+  it('normalises backslashes and double-quotes on win32', () => {
+    assert.deepEqual(
+      expandCheckCommand('oxlint {files}', ['src\\x.js'], { platform: 'win32' }),
+      { command: 'oxlint "src/x.js"', skip: false },
+    );
+  });
+
+  it('drops paths containing % on win32', () => {
+    assert.deepEqual(
+      expandCheckCommand('oxlint {files}', ['a.js', '100%.js'], { platform: 'win32' }),
+      { command: 'oxlint "a.js"', skip: false },
+    );
+  });
+
+  it('replaces multiple {files} occurrences', () => {
+    assert.deepEqual(
+      expandCheckCommand('npx oxlint {files} && npx vitest related --run {files}', ['a.js', 'b.js'], { platform: 'linux' }),
+      { command: "npx oxlint 'a.js' 'b.js' && npx vitest related --run 'a.js' 'b.js'", skip: false },
+    );
+  });
+
+  it('returns skip: true when all paths are dropped', () => {
+    assert.deepEqual(
+      expandCheckCommand('oxlint {files}', ['100%.js', 'bad"name.js'], { platform: 'win32' }),
+      { command: 'oxlint {files}', skip: true },
+    );
+  });
+
+  it('runs expanded command via runCheck preserving spaces in filenames', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'jarmana-expand-'));
+    tempRepos.push(dir);
+    const expanded = expandCheckCommand(
+      'node -e "console.log(process.argv.slice(1).join(\'|\'))" {files}',
+      ['a.js', 'b c.js'],
+    );
+    assert.equal(expanded.skip, false);
+    const res = await runCheck(expanded.command, dir);
+    assert.equal(res.ok, true);
+    assert.ok(res.output.includes('a.js|b c.js'), `expected output to include a.js|b c.js, got: ${res.output}`);
   });
 });

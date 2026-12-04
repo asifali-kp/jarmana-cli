@@ -9,13 +9,13 @@
 // around that account's limit, and accounts are not chosen by remaining quota.
 
 import { spawn } from 'node:child_process';
-import { realpathSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeSync } from 'node:fs';
+import { existsSync, realpathSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { listProfiles, profileEnv } from './profiles.mjs';
 import { newJobId, writeJob } from './jobs.mjs';
 import { JARMANA_HOME } from './paths.mjs';
 import { getWorker } from './workers.mjs';
-import { capturePatch, createWorktree, isGitRepo, removeWorktree, runCheck } from './worktree.mjs';
+import { capturePatch, createWorktree, expandCheckCommand, isGitRepo, removeWorktree, runCheck } from './worktree.mjs';
 import { recordHistory } from './history.mjs';
 
 const SLOTS_DIR = join(JARMANA_HOME, 'slots');
@@ -343,7 +343,28 @@ export async function runAgyTask(task) {
           job.files = p.files;
           if (task.check && !p.empty) {
             try {
-              job.check = await runCheck(task.check, runCwd, task.checkTimeoutSec || 600);
+              const list = [];
+              for (const f of p.files) {
+                const abs = join(job.worktree.dir, f.path);
+                if (!existsSync(abs)) continue;
+                const rel = relative(runCwd, abs);
+                if (rel.startsWith('..')) continue;
+                list.push(rel);
+              }
+              const expanded = expandCheckCommand(task.check, list);
+              if (expanded.skip) {
+                job.check = {
+                  ok: true,
+                  code: 0,
+                  output: 'Skipped: no changed files for {files}.',
+                  durationMs: 0,
+                  command: task.check,
+                  skipped: true,
+                };
+              } else {
+                job.check = await runCheck(expanded.command, runCwd, task.checkTimeoutSec || 600);
+                job.check.command = task.check;
+              }
             } catch (e) {
               job.check = { ok: false, code: 'error', output: e.message, durationMs: 0, command: task.check };
             }

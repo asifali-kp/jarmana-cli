@@ -403,6 +403,38 @@ export function removeWorktree(job) {
 }
 
 /**
+ * Expand `{files}` placeholders in a project check command with shell-quoted, forward-slash-normalised paths.
+ * Returns `{ command, skip: true }` when `{files}` is present but no usable paths remain.
+ * @param {string} command
+ * @param {string[]} files
+ * @param {{ platform?: NodeJS.Platform }} [options]
+ * @returns {{ command: string, skip: boolean }}
+ */
+export function expandCheckCommand(command, files, { platform = process.platform } = {}) {
+  if (!command.includes('{files}')) {
+    return { command, skip: false };
+  }
+  if (!files || files.length === 0) {
+    return { command, skip: true };
+  }
+  const quoted = [];
+  for (const file of files) {
+    const norm = String(file).replace(/\\/g, '/');
+    if (platform === 'win32') {
+      if (norm.includes('"') || norm.includes('%')) continue;
+      quoted.push(`"${norm}"`);
+    } else {
+      quoted.push(`'${norm.replace(/'/g, "'\\''")}'`);
+    }
+  }
+  if (quoted.length === 0) {
+    return { command, skip: true };
+  }
+  const joined = quoted.join(' ');
+  return { command: command.replaceAll('{files}', () => joined), skip: false };
+}
+
+/**
  * Run the configured check command asynchronously in `dir` via the platform shell and return the last 4000 chars of output.
  * Kills the entire process tree on timeout. Never rejects or throws.
  * @param {string} command

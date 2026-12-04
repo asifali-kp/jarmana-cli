@@ -51,9 +51,34 @@ Gemini agent notes:
   free slots, so you never pick accounts. Size batches to gemini_capacity.
 - Agents cannot run shell commands; you run tests and checks yourself. Empty answers are retried once automatically.
 - Each agent costs ~11.6k tokens of fixed overhead: give each a coherent chunk, name exact files. You can set the
-  model per agent (model field). Keep effort "low" for straightforward edits, higher for hard reasoning and reviews.`;
+  model per agent (model field). Keep effort "low" for straightforward edits, higher for hard reasoning and reviews.
+- If code-intelligence MCP tools are available (for example Serena's find_symbol / find_referencing_symbols /
+  get_symbols_overview, or ast-grep's find_code), prefer them for navigating large repos and for writing precise
+  specs. Their editing and shell tools are blocked: all edits still go through Gemini agents.`;
 
 export const CLAUDE_WRITE_TOOLS = ['Edit', 'Write', 'NotebookEdit'];
+// Block Serena's file-editing and shell tools so Claude cannot bypass the Gemini-writes-all-code rule;
+// Serena's read-only navigation tools (such as find_symbol) remain allowed.
+export const MCP_WRITE_TOOLS = [
+  'mcp__serena__insert_after_symbol',
+  'mcp__serena__insert_before_symbol',
+  'mcp__serena__rename_symbol',
+  'mcp__serena__replace_symbol_body',
+  'mcp__serena__safe_delete_symbol',
+  'mcp__serena__execute_shell_command',
+  'mcp__serena__create_text_file',
+  'mcp__serena__replace_content',
+  'mcp__serena__replace_in_files',
+  'mcp__serena__delete_lines',
+  'mcp__serena__insert_at_line',
+  'mcp__serena__replace_lines',
+  'mcp__serena__jet_brains_inline_symbol',
+  'mcp__serena__jet_brains_move',
+  'mcp__serena__jet_brains_rename',
+  'mcp__serena__jet_brains_safe_delete',
+  'mcp__serena__jet_brains_debug',
+  'mcp__serena__serena_repl',
+];
 export const JARMANA_TOOLS = [
   'mcp__jarmana__gemini_capacity',
   'mcp__jarmana__run_agents',
@@ -63,7 +88,7 @@ export const JARMANA_TOOLS = [
   'mcp__jarmana__undo_job',
 ];
 
-function writeRunFiles(session, cwd, withStatusLine, cfg) {
+export function writeRunFiles(session, cwd, withStatusLine, cfg) {
   ensureDirs();
   const env = { JARMANA_SESSION: session, JARMANA_CWD: cwd, JARMANA_HOME };
   const mcp = join(RUN_DIR, `mcp-${session}.json`);
@@ -78,7 +103,7 @@ function writeRunFiles(session, cwd, withStatusLine, cfg) {
       : (p) => `'${p.replace(/'/g, "'\\''")}'`;
   const permissions = cfg?.claudeEdits
     ? { allow: JARMANA_TOOLS }
-    : { allow: JARMANA_TOOLS, deny: CLAUDE_WRITE_TOOLS };
+    : { allow: JARMANA_TOOLS, deny: [...CLAUDE_WRITE_TOOLS, ...MCP_WRITE_TOOLS] };
   const hooks = cfg?.claudeEdits
     ? {}
     : {

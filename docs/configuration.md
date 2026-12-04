@@ -6,7 +6,7 @@ Jarmana looks for an optional `.jarmana.json` file in the project root (the work
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `check` | `string \| null` | `null` | Shell command run asynchronously in a writer's isolated worktree after it finishes with non-empty changes (for example `"npm test"`), without blocking Jarmana. Runs with `CI=1`, kills the whole process tree on timeout, and returns pass/fail, exit code, duration, and the last 4000 characters of output. |
+| `check` | `string \| null` | `null` | Shell command run asynchronously in a writer's isolated worktree after it finishes with non-empty changes (for example `"npm test"` or `"npx eslint --no-warn-ignored {files}"`), without blocking Jarmana. If `{files}` is present, Jarmana replaces it with the agent's changed files that still exist, quoted and relative to the project folder (and skips the check if none remain). Runs with `CI=1`, kills the whole process tree on timeout, and returns pass/fail, exit code, duration, and the last 4000 characters of output. |
 | `checkTimeoutSec` | `number` | `600` | Timeout in seconds for the `check` command. Must be a finite number greater than `0`. |
 | `effort` | `string` | `"low"` | Default reasoning effort passed to `agy` when an agent does not specify `effort`. Valid values: `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`. |
 | `model` | `string \| null` | `null` | Default `agy` model ID used when an agent does not specify `model` (for example `"gemini-4-hydrogen-high"`). `null` uses `agy`'s default model. |
@@ -17,6 +17,31 @@ Jarmana looks for an optional `.jarmana.json` file in the project root (the work
 | `review` | `boolean` | `false` | Whether `accept-edits` agents with non-empty patches automatically trigger a separate Gemini reviewer agent (`mode: "plan"`, `effort: "medium"`). Can be overridden per agent via `review`. |
 | `notify` | `boolean` | `true` | Whether to send a desktop notification when a `run_agents` batch takes longer than 60 seconds. Set `JARMANA_NO_NOTIFY=1` to disable globally. |
 | `claudeEdits` | `boolean` | `false` | When `true`, turns off edit enforcement: Claude's `Edit`, `Write`, and `NotebookEdit` tools are not denied and the `PreToolUse` shell-write guard hook is omitted. |
+
+## Generating a config: `jarmana init`
+
+Run `jarmana init` in a project directory to generate a starter `.jarmana.json` based on the project's `package.json` and folder layout:
+
+```sh
+jarmana init [--cwd <project>] [--mcp] [--force] [--dry-run]
+```
+
+- `--cwd <project>`: Target project directory (defaults to the current working directory).
+- `--mcp`: Also register `serena` and `ast-grep` in `.mcp.json` (creates `.mcp.json` if missing, never overwrites existing server entries, and leaves invalid `.mcp.json` files untouched).
+- `--force`: Overwrite an existing `.jarmana.json`.
+- `--dry-run`: Print the detected config and notes without writing any files.
+
+### Detection rules
+
+- **Lint**: `oxlint` -> `npx oxlint {files}`; else `eslint` -> `npx eslint --no-warn-ignored {files}`; else `@biomejs/biome` -> `npx biome check {files}`.
+- **Test**: `vitest` -> `npx vitest related --run {files}`; else `jest` -> `npx jest --findRelatedTests --passWithNoTests {files}`; else a non-default `scripts.test` -> `npm test`.
+- **Timeout**: `900` seconds when `workspaces` are configured or multiple `package.json` files exist under `apps/*/` or `packages/*/`; otherwise `600` seconds.
+- **Defaults**: Sets `review: true`, `linkDeps: true`, and `worktrees: true`, leaving all other keys at their defaults.
+- **Notes**: Flags `tsconfig.json` (suggesting `npx tsc --noEmit`) and any `check:*` scripts (suggesting `npm run <key>`).
+
+### The `{files}` placeholder
+
+When `check` includes `{files}`, Jarmana replaces `{files}` with the agent's changed files that still exist, quoted and relative to the project folder. When an agent changed no files, the check is skipped.
 
 ## `allowedPaths` glob syntax
 
