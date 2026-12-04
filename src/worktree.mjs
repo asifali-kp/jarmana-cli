@@ -1,16 +1,19 @@
 // Isolated git worktrees for Gemini agents that edit code, plus patch capture, merge, undo and check helpers.
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
+  rmdirSync,
   rmSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -22,6 +25,93 @@ const GIT_ARGS = [
   '-c', 'commit.gpgsign=false',
 ];
 const MAX_BUFFER = 64 * 1024 * 1024;
+const MAX_CHECK_KEEP = 64 * 1024;
+const CHECK_KILL_GRACE_MS = 5000;
+
+function scanNodeModules(baseDir, { wantSymlinks }) {
+  const found = [];
+  const walk = (absDir, relPrefix, depth) => {
+    let entries;
+    try {
+      entries = readdirSync(absDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name === '.git') continue;
+      const full = join(absDir, entry.name);
+      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      let st;
+      try {
+        st = lstatSync(full);
+      } catch {
+        continue;
+      }
+      if (entry.name === 'node_modules') {
+        const match = wantSymlinks ? st.isSymbolicLink() : (!st.isSymbolicLink() && st.isDirectory());
+        if (match) found.push(rel);
+        continue;
+      }
+      if (depth < 2 && !st.isSymbolicLink() && st.isDirectory()) {
+        walk(full, rel, depth + 1);
+      }
+    }
+  };
+  walk(baseDir, '', 0);
+  return found;
+}
+
+function linkDepFolders(root, dir) {
+  const links = [];
+  for (const rel of scanNodeModules(root, { wantSymlinks: false })) {
+    try {
+      const ignored = git(['check-ignore', '-q', '--', rel], { cwd: root, allowFail: true });
+      if (ignored.code !== 0) continue;
+
+      const srcAbs = join(root, rel);
+      const dstAbs = join(dir, rel);
+      if (!statSync(dirname(dstAbs)).isDirectory()) continue;
+
+      let dstExists = false;
+      try {
+        lstatSync(dstAbs);
+        dstExists = true;
+      } catch {
+        /* target does not exist */
+      }
+      if (dstExists) continue;
+
+      symlinkSync(srcAbs, dstAbs, process.platform === 'win32' ? 'junction' : 'dir');
+      links.push(rel);
+    } catch {
+      /* ignore per-entry link errors */
+    }
+  }
+  return links;
+}
+
+function unlinkDepLink(linkPath) {
+  try {
+    const st = lstatSync(linkPath);
+    if (!st.isSymbolicLink()) return;
+    if (process.platform === 'win32') {
+      try {
+        rmdirSync(linkPath);
+      } catch {
+        unlinkSync(linkPath);
+      }
+    } else {
+      unlinkSync(linkPath);
+    }
+  } catch {
+    /* ignore missing or already-removed links */
+  }
+}
+
+function isNodeModulesPath(p) {
+  const norm = String(p).replace(/\\/g, '/');
+  return norm === 'node_modules' || norm.startsWith('node_modules/') || norm.includes('/node_modules/');
+}
 
 function git(args, { cwd, input, allowFail = false, binary = false } = {}) {
   const res = spawnSync('git', [...GIT_ARGS, ...args], {
@@ -83,13 +173,15 @@ export function repoRoot(cwd) {
  * Create an isolated git worktree for `jobId` and seed it with the user's uncommitted tracked and untracked changes.
  * @param {string} cwd
  * @param {string} jobId
- * @returns {{ dir: string, branch: string, base: string, root: string }}
+ * @param {{ linkDeps?: boolean }} [options]
+ * @returns {{ dir: string, branch: string, base: string, root: string, links: string[] }}
  */
-export function createWorktree(cwd, jobId) {
+export function createWorktree(cwd, jobId, { linkDeps = true } = {}) {
   const root = repoRoot(cwd);
   const branch = `jarmana/${jobId}`;
   const dir = join(JARMANA_HOME, 'worktrees', jobId);
   mkdirSync(dirname(dir), { recursive: true });
+  let links = [];
 
   try {
     git(['worktree', 'add', '-b', branch, dir, 'HEAD'], { cwd: root });
@@ -138,9 +230,12 @@ export function createWorktree(cwd, jobId) {
     git(['add', '-A'], { cwd: dir });
     git(['commit', '--allow-empty', '--no-verify', '-m', `jarmana: baseline for job ${jobId}`], { cwd: dir });
     const base = git(['rev-parse', 'HEAD'], { cwd: dir }).stdout.trim();
-    return { dir, branch, base, root };
+    if (linkDeps) {
+      links = linkDepFolders(root, dir);
+    }
+    return { dir, branch, base, root, links };
   } catch (err) {
-    removeWorktree({ dir, branch, root });
+    removeWorktree({ dir, branch, root, links });
     throw err;
   }
 }
@@ -153,6 +248,12 @@ export function createWorktree(cwd, jobId) {
 export function capturePatch(job) {
   const { dir, base } = job.worktree;
   git(['add', '-A'], { cwd: dir });
+  // Dependency links (node_modules) must never be part of the change. With a directory-only ignore rule such as
+  // `node_modules/`, git on Linux/macOS treats a symlink as a file and stages it, so drop them from the index.
+  const links = (job.worktree.links || []).filter(Boolean).map((rel) => String(rel).replace(/\\/g, '/'));
+  if (links.length) {
+    git(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', ...links], { cwd: dir, allowFail: true });
+  }
   const patch = git(['diff', '--cached', '--binary', base], { cwd: dir, binary: true }).stdout;
   const numstat = git(
     ['-c', 'core.quotepath=false', 'diff', '--cached', '--numstat', '-z', '--no-renames', base],
@@ -164,6 +265,7 @@ export function capturePatch(job) {
     if (!record) continue;
     const [addedRaw, deletedRaw, ...rest] = record.split('\t');
     const path = rest.join('\t');
+    if (isNodeModulesPath(path)) continue;
     files.push({
       path,
       added: addedRaw === '-' ? null : Number(addedRaw),
@@ -269,13 +371,26 @@ export function undoJob(job) {
 
 /**
  * Remove a job's git worktree, delete its branch, and prune stale worktree metadata. Never throws.
- * @param {{ worktree?: { dir: string, branch?: string, root?: string }, dir?: string, branch?: string, root?: string }} job
+ * @param {{ worktree?: { dir: string, branch?: string, root?: string, links?: string[] }, dir?: string, branch?: string, root?: string, links?: string[] }} job
  */
 export function removeWorktree(job) {
   try {
     const wt = job?.worktree || job;
     if (!wt || !wt.dir) return;
     const { dir, branch, root } = wt;
+
+    // Unlink dependency junctions/symlinks before recursive removal so real node_modules are never deleted.
+    const toUnlink = new Set();
+    for (const rel of wt.links || []) {
+      if (rel) toUnlink.add(join(dir, rel));
+    }
+    for (const rel of scanNodeModules(dir, { wantSymlinks: true })) {
+      toUnlink.add(join(dir, rel));
+    }
+    for (const linkPath of toUnlink) {
+      unlinkDepLink(linkPath);
+    }
+
     if (root) {
       git(['worktree', 'remove', '--force', dir], { cwd: root, allowFail: true });
       if (branch) git(['branch', '-D', branch], { cwd: root, allowFail: true });
@@ -288,29 +403,134 @@ export function removeWorktree(job) {
 }
 
 /**
- * Run the configured check command in `dir` via the platform shell and return the last 4000 chars of output.
+ * Run the configured check command asynchronously in `dir` via the platform shell and return the last 4000 chars of output.
+ * Kills the entire process tree on timeout. Never rejects or throws.
  * @param {string} command
  * @param {string} dir
  * @param {number} [timeoutSec=600]
- * @returns {{ ok: boolean, code: number | 'timeout', output: string, durationMs: number, command: string }}
+ * @returns {Promise<{ ok: boolean, code: number | 'timeout' | 'error', output: string, durationMs: number, command: string }>}
  */
-export function runCheck(command, dir, timeoutSec = 600) {
+export async function runCheck(command, dir, timeoutSec = 600) {
   const start = Date.now();
-  const res = spawnSync(command, {
-    cwd: dir,
-    shell: true,
-    encoding: 'utf8',
-    timeout: timeoutSec * 1000,
-    windowsHide: true,
-    env: { ...process.env, CI: '1' },
-    maxBuffer: MAX_BUFFER,
+  return new Promise((resolve) => {
+    let settled = false;
+    let timedOut = false;
+    let timer = null;
+    let graceTimer = null;
+    let output = '';
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      if (graceTimer) clearTimeout(graceTimer);
+      resolve(result);
+    };
+
+    const appendOutput = (chunk) => {
+      output += chunk;
+      if (output.length > MAX_CHECK_KEEP) {
+        output = output.slice(-MAX_CHECK_KEEP);
+      }
+    };
+
+    let child;
+    try {
+      child = spawn(command, {
+        cwd: dir,
+        shell: true,
+        windowsHide: true,
+        env: { ...process.env, CI: '1' },
+        detached: process.platform !== 'win32',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (err) {
+      finish({
+        ok: false,
+        code: 'error',
+        output: err?.message || String(err),
+        durationMs: Date.now() - start,
+        command,
+      });
+      return;
+    }
+
+    const killTree = () => {
+      if (!child.pid) return;
+      if (process.platform === 'win32') {
+        try {
+          spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+            windowsHide: true,
+            stdio: 'ignore',
+          });
+        } catch {
+          /* ignore taskkill errors */
+        }
+      } else {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    };
+
+    child.stdout?.setEncoding('utf8');
+    child.stderr?.setEncoding('utf8');
+    child.stdout?.on('data', appendOutput);
+    child.stderr?.on('data', appendOutput);
+
+    child.on('error', (err) => {
+      finish({
+        ok: false,
+        code: 'error',
+        output: err?.message || String(err),
+        durationMs: Date.now() - start,
+        command,
+      });
+    });
+
+    child.on('close', (c) => {
+      const durationMs = Date.now() - start;
+      if (timedOut) {
+        finish({
+          ok: false,
+          code: 'timeout',
+          output: output.slice(-4000),
+          durationMs,
+          command,
+        });
+        return;
+      }
+      const code = typeof c === 'number' ? c : -1;
+      finish({
+        ok: code === 0,
+        code,
+        output: output.slice(-4000),
+        durationMs,
+        command,
+      });
+    });
+
+    timer = setTimeout(() => {
+      if (settled) return;
+      timedOut = true;
+      killTree();
+      graceTimer = setTimeout(() => {
+        finish({
+          ok: false,
+          code: 'timeout',
+          output: output.slice(-4000),
+          durationMs: Date.now() - start,
+          command,
+        });
+      }, CHECK_KILL_GRACE_MS);
+    }, Math.max(0, timeoutSec * 1000));
   });
-  const durationMs = Date.now() - start;
-  const output = ((res.stdout || '') + (res.stderr || '')).slice(-4000);
-  const timedOut = res.error?.code === 'ETIMEDOUT';
-  const code = timedOut ? 'timeout' : (res.status ?? -1);
-  const ok = !timedOut && res.status === 0;
-  return { ok, code, output, durationMs, command };
 }
 
 /**

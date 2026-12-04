@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-04
+
+### Added
+
+- `npm run verify`: one release gate to run before every launch (clean git tree, CHANGELOG entry for the version, syntax check, tests, and a smoke test that packs the real npm tarball, installs it into a temp project and runs `jarmana --version`). `prepublishOnly` now runs it, and a new `Release` workflow publishes tagged versions to npm with provenance. See docs/releasing.md.
+- End-to-end tests of the Gemini agent pipeline (account pool, slot locks, worktree isolation, empty-answer retry, failures, merge and undo) using a fake `agy`, so they run in CI without accounts.
+- `linkDeps` option in `.jarmana.json` (default `true`): git-ignored `node_modules` folders (repo root and up to two levels deep) are linked into each agent worktree, so check commands such as `vitest` work in monorepos. Links are removed before the worktree is deleted and are never included in the change.
+- CI: smoke-pack on Windows, macOS and Linux, and a coverage job.
+
+### Fixed
+
+- The project `check` command no longer freezes Jarmana while it runs (other agents and progress kept updating), and a timeout now kills the whole process tree, not just the shell.
+
 ## [1.1.2] - 2026-12-03
 
 ### Fixed

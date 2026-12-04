@@ -1,6 +1,6 @@
 {
   "name": "jarmana",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Jarmana: the real Claude Code terminal, with Opus coordinating Gemini subagents on Antigravity accounts.",
   "keywords": [
     "claude",
@@ -34,7 +34,10 @@
     "pack": "npm pack --pack-destination dist",
     "postinstall": "node bin/postinstall.mjs",
     "test": "node --test",
-    "prepublishOnly": "npm run check && npm test"
+    "test:coverage": "node --test --experimental-test-coverage",
+    "smoke:pack": "node scripts/smoke-pack.mjs",
+    "verify": "node scripts/verify-release.mjs",
+    "prepublishOnly": "node scripts/verify-release.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -6,13 +6,14 @@ Jarmana looks for an optional `.jarmana.json` file in the project root (the work
 
 | Key | Type | Default | Description |
 | --- | --- | --- | --- |
-| `check` | `string \| null` | `null` | Shell command run in a writer's isolated worktree after it finishes with non-empty changes (for example `"npm test"`). Runs with `CI=1` and returns pass/fail, exit code, duration, and the last 4000 characters of output. |
+| `check` | `string \| null` | `null` | Shell command run asynchronously in a writer's isolated worktree after it finishes with non-empty changes (for example `"npm test"`), without blocking Jarmana. Runs with `CI=1`, kills the whole process tree on timeout, and returns pass/fail, exit code, duration, and the last 4000 characters of output. |
 | `checkTimeoutSec` | `number` | `600` | Timeout in seconds for the `check` command. Must be a finite number greater than `0`. |
 | `effort` | `string` | `"low"` | Default reasoning effort passed to `agy` when an agent does not specify `effort`. Valid values: `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"max"`. |
 | `model` | `string \| null` | `null` | Default `agy` model ID used when an agent does not specify `model` (for example `"gemini-4-hydrogen-high"`). `null` uses `agy`'s default model. |
 | `maxAgents` | `number \| null` | `null` | Maximum number of agents allowed in a single `run_agents` call. Must be a positive integer. `null` uses the tool's built-in limit (32). |
 | `allowedPaths` | `string[] \| null` | `null` | Repo-relative glob patterns restricting which files an isolated writer may modify. If a job touches files outside these patterns, `merge_job` and `jarmana jobs merge` refuse unless `force: true` / `--force` is passed. `null` or `[]` allows all paths. |
 | `worktrees` | `boolean` | `true` | Whether `accept-edits` agents run in isolated git worktrees by default (in git repositories with at least one commit). Can be overridden per agent via `isolate`. |
+| `linkDeps` | `boolean` | `true` | Links git-ignored `node_modules` folders from the repo root (and up to two folder levels deep) into each agent worktree as junctions on Windows or symlinks elsewhere, so `check` commands can run without reinstalling dependencies. Set `false` to disable. |
 | `review` | `boolean` | `false` | Whether `accept-edits` agents with non-empty patches automatically trigger a separate Gemini reviewer agent (`mode: "plan"`, `effort: "medium"`). Can be overridden per agent via `review`. |
 | `notify` | `boolean` | `true` | Whether to send a desktop notification when a `run_agents` batch takes longer than 60 seconds. Set `JARMANA_NO_NOTIFY=1` to disable globally. |
 | `claudeEdits` | `boolean` | `false` | When `true`, turns off edit enforcement: Claude's `Edit`, `Write`, and `NotebookEdit` tools are not denied and the `PreToolUse` shell-write guard hook is omitted. |

@@ -1,7 +1,17 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -116,15 +126,52 @@ describe('worktree', { skip: !hasGit ? 'git not available' : false }, () => {
     removeWorktree({ worktree: wt });
   });
 
-  it('runCheck returns success and failure codes', () => {
+  it('runCheck returns success and failure codes', async () => {
     const repo = initRepo();
-    const okRes = runCheck('node -e "process.exit(0)"', repo);
+    const okRes = await runCheck('node -e "process.exit(0)"', repo);
     assert.equal(okRes.ok, true);
     assert.equal(okRes.code, 0);
 
-    const failRes = runCheck('node -e "process.exit(3)"', repo);
+    const failRes = await runCheck('node -e "process.exit(3)"', repo);
     assert.equal(failRes.ok, false);
     assert.equal(failRes.code, 3);
+  });
+
+  it('runCheck times out and kills the process tree', async () => {
+    const repo = initRepo();
+    const start = Date.now();
+    const res = await runCheck('node -e "setTimeout(()=>{}, 60000)"', repo, 1);
+    const elapsed = Date.now() - start;
+    assert.equal(res.ok, false);
+    assert.equal(res.code, 'timeout');
+    assert.ok(elapsed < 10000, `expected timeout within 10s, got ${elapsed}ms`);
+  });
+
+  it('runCheck does not block the event loop while running', async () => {
+    const repo = initRepo();
+    const events = [];
+    const checkPromise = runCheck('node -e "setTimeout(()=>{}, 1500)"', repo, 10).then((res) => {
+      events.push('check');
+      return res;
+    });
+    const timerPromise = new Promise((resolve) => {
+      setTimeout(() => {
+        events.push('timer');
+        resolve();
+      }, 50);
+    });
+    const [res] = await Promise.all([checkPromise, timerPromise]);
+    assert.equal(res.ok, true);
+    assert.equal(events[0], 'timer');
+  });
+
+  it('runCheck caps output to the last 4000 characters', async () => {
+    const repo = initRepo();
+    const res = await runCheck('node -e "process.stdout.write(\'a\'.repeat(9992) + \'END_TAIL\')"', repo);
+    assert.equal(res.ok, true);
+    assert.ok(res.output.length <= 4000 && res.output.length > 0);
+    assert.equal(res.output.length, 4000);
+    assert.ok(res.output.endsWith('END_TAIL'));
   });
 
   it('mergeJob reports failure or conflicts when user changes the same line', () => {
@@ -227,6 +274,98 @@ describe('worktree', { skip: !hasGit ? 'git not available' : false }, () => {
 
     const wt = createWorktree(sub, 'job-subdir');
     assert.equal(realpathSync.native(wt.root), realpathSync.native(repo));
+
+    removeWorktree({ worktree: wt });
+  });
+
+  it('links ignored root and nested node_modules into worktree and preserves sources on removeWorktree', () => {
+    const repo = initRepo();
+    writeFileSync(join(repo, '.gitignore'), 'ignored.txt\nnode_modules/\n');
+    mkdirSync(join(repo, 'apps', 'a'), { recursive: true });
+    writeFileSync(join(repo, 'apps', 'a', 'file.txt'), 'app file\n');
+    git(['add', '-A'], repo);
+    git(['commit', '-m', 'add gitignore and apps/a'], repo);
+
+    mkdirSync(join(repo, 'node_modules', 'pkg'), { recursive: true });
+    writeFileSync(join(repo, 'node_modules', 'pkg', 'index.js'), 'module.exports = "root";\n');
+    mkdirSync(join(repo, 'apps', 'a', 'node_modules', 'pkg'), { recursive: true });
+    writeFileSync(join(repo, 'apps', 'a', 'node_modules', 'pkg', 'index.js'), 'module.exports = "app-a";\n');
+
+    const wt = createWorktree(repo, 'job-deps-link');
+    const normLinks = wt.links.map((p) => p.replace(/\\/g, '/'));
+    assert.ok(normLinks.includes('node_modules'));
+    assert.ok(normLinks.includes('apps/a/node_modules'));
+    assert.equal(readFileSync(join(wt.dir, 'node_modules', 'pkg', 'index.js'), 'utf8'), 'module.exports = "root";\n');
+    assert.equal(
+      readFileSync(join(wt.dir, 'apps', 'a', 'node_modules', 'pkg', 'index.js'), 'utf8'),
+      'module.exports = "app-a";\n',
+    );
+
+    removeWorktree({ worktree: wt });
+    assert.equal(existsSync(wt.dir), false);
+    assert.equal(readFileSync(join(repo, 'node_modules', 'pkg', 'index.js'), 'utf8'), 'module.exports = "root";\n');
+    assert.equal(
+      readFileSync(join(repo, 'apps', 'a', 'node_modules', 'pkg', 'index.js'), 'utf8'),
+      'module.exports = "app-a";\n',
+    );
+  });
+
+  it('does not link node_modules when linkDeps is false', () => {
+    const repo = initRepo();
+    writeFileSync(join(repo, '.gitignore'), 'ignored.txt\nnode_modules/\n');
+    git(['add', '-A'], repo);
+    git(['commit', '-m', 'ignore node_modules'], repo);
+
+    mkdirSync(join(repo, 'node_modules', 'pkg'), { recursive: true });
+    writeFileSync(join(repo, 'node_modules', 'pkg', 'index.js'), 'module.exports = "root";\n');
+
+    const wt = createWorktree(repo, 'job-deps-disabled', { linkDeps: false });
+    assert.deepEqual(wt.links, []);
+    assert.equal(existsSync(join(wt.dir, 'node_modules')), false);
+
+    removeWorktree({ worktree: wt });
+  });
+
+  it('does not link or alter committed non-ignored node_modules', () => {
+    const repo = initRepo();
+    mkdirSync(join(repo, 'node_modules', 'pkg'), { recursive: true });
+    writeFileSync(join(repo, 'node_modules', 'pkg', 'index.js'), 'committed\n');
+    git(['add', '-A'], repo);
+    git(['commit', '-m', 'commit node_modules'], repo);
+
+    const wt = createWorktree(repo, 'job-deps-committed');
+    assert.deepEqual(wt.links, []);
+    assert.equal(lstatSync(join(wt.dir, 'node_modules')).isSymbolicLink(), false);
+    assert.equal(readFileSync(join(wt.dir, 'node_modules', 'pkg', 'index.js'), 'utf8'), 'committed\n');
+
+    removeWorktree({ worktree: wt });
+    assert.equal(readFileSync(join(repo, 'node_modules', 'pkg', 'index.js'), 'utf8'), 'committed\n');
+  });
+
+  it('capturePatch lists no node_modules paths when deps are linked', () => {
+    const repo = initRepo();
+    writeFileSync(join(repo, '.gitignore'), 'ignored.txt\nnode_modules/\n');
+    mkdirSync(join(repo, 'apps', 'a'), { recursive: true });
+    writeFileSync(join(repo, 'apps', 'a', 'file.txt'), 'app file\n');
+    git(['add', '-A'], repo);
+    git(['commit', '-m', 'ignore node_modules'], repo);
+
+    mkdirSync(join(repo, 'node_modules', 'pkg'), { recursive: true });
+    writeFileSync(join(repo, 'node_modules', 'pkg', 'index.js'), 'module.exports = "root";\n');
+    mkdirSync(join(repo, 'apps', 'a', 'node_modules', 'pkg'), { recursive: true });
+    writeFileSync(join(repo, 'apps', 'a', 'node_modules', 'pkg', 'index.js'), 'module.exports = "app-a";\n');
+
+    const wt = createWorktree(repo, 'job-deps-patch');
+    writeFileSync(join(wt.dir, 'tracked.txt'), 'line1\nline2-edited\nline3\n');
+
+    const cap = capturePatch({ id: 'job-deps-patch', worktree: wt });
+    assert.deepEqual(cap.files, [{ path: 'tracked.txt', added: 1, deleted: 1 }]);
+    assert.equal(
+      cap.files.some((f) => f.path.startsWith('node_modules/') || f.path.includes('/node_modules/')),
+      false,
+    );
+    const patchText = readFileSync(cap.patchFile, 'utf8');
+    assert.equal(patchText.includes('node_modules'), false);
 
     removeWorktree({ worktree: wt });
   });

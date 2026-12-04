@@ -167,6 +167,7 @@ server.tool(
           effort: a.effort || cfg.effort,
           model: a.model || cfg.model || undefined,
           isolate: a.isolate ?? cfg.worktrees,
+          linkDeps: cfg.linkDeps,
           check: cfg.check,
           checkTimeoutSec: cfg.checkTimeoutSec,
           cwd: CWD,

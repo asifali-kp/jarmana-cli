@@ -126,6 +126,28 @@ describe('loadConfig', () => {
       'allowedPaths is empty, so every path is allowed; remove it or list folders.',
     ]);
   });
+
+  it('defaults linkDeps to true and warns and falls back to true on invalid values', () => {
+    assert.equal(DEFAULT_CONFIG.linkDeps, true);
+
+    const dirDefault = makeDir();
+    const cfgDefault = loadConfig(dirDefault);
+    assert.equal(cfgDefault.linkDeps, true);
+    assert.deepEqual(cfgDefault.warnings, []);
+
+    const dirInvalid = makeDir();
+    writeFileSync(join(dirInvalid, '.jarmana.json'), JSON.stringify({ linkDeps: 'yes' }));
+    const cfgInvalid = loadConfig(dirInvalid);
+    assert.equal(cfgInvalid.linkDeps, true);
+    assert.equal(cfgInvalid.warnings.length, 1);
+    assert.match(cfgInvalid.warnings[0], /linkDeps/);
+
+    const dirFalse = makeDir();
+    writeFileSync(join(dirFalse, '.jarmana.json'), JSON.stringify({ linkDeps: false }));
+    const cfgFalse = loadConfig(dirFalse);
+    assert.equal(cfgFalse.linkDeps, false);
+    assert.deepEqual(cfgFalse.warnings, []);
+  });
 });
 
 describe('pathAllowed', () => {

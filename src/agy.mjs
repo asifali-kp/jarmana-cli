@@ -122,7 +122,7 @@ function diagnosticText({ stdout, stderr, result }) {
 /**
  * Start one Gemini agent. Jarmana picks its account from the pool.
  * @param {{name:string, prompt:string, mode?:'plan'|'accept-edits', cwd:string, timeout?:string, effort?:string,
- *          session?:string, model?:string, isolate?:boolean, check?:string|null, checkTimeoutSec?:number,
+ *          session?:string, model?:string, isolate?:boolean, linkDeps?:boolean, check?:string|null, checkTimeoutSec?:number,
  *          worker?:string}} task
  */
 export async function runAgyTask(task) {
@@ -152,11 +152,11 @@ export async function runAgyTask(task) {
     }
     if (job.mode === 'accept-edits' && task.isolate !== false && isGitRepo(task.cwd)) {
       try {
-        const wt = createWorktree(task.cwd, job.id);
+        const wt = createWorktree(task.cwd, job.id, { linkDeps: task.linkDeps !== false });
         // Real paths on both sides: on Windows a short (8.3) path and the long path name the same folder.
         const real = (p) => { try { return realpathSync.native(p); } catch { return resolve(p); } };
         const rel = relative(real(wt.root), real(task.cwd));
-        job.worktree = { dir: wt.dir, branch: wt.branch, base: wt.base, root: wt.root, sub: rel };
+        job.worktree = { dir: wt.dir, branch: wt.branch, base: wt.base, root: wt.root, sub: rel, links: wt.links };
         job.isolation = 'worktree';
       } catch (e) {
         Object.assign(job, { status: 'failed', error: `Could not create an isolated worktree: ${e.message}` });
@@ -343,7 +343,7 @@ export async function runAgyTask(task) {
           job.files = p.files;
           if (task.check && !p.empty) {
             try {
-              job.check = runCheck(task.check, runCwd, task.checkTimeoutSec || 600);
+              job.check = await runCheck(task.check, runCwd, task.checkTimeoutSec || 600);
             } catch (e) {
               job.check = { ok: false, code: 'error', output: e.message, durationMs: 0, command: task.check };
             }

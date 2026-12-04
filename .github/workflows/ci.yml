@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ${{ matrix.os }}
@@ -25,4 +28,19 @@ jobs:
           JARMANA_SKIP_SETUP: '1'
       - run: npm run check
       - run: npm test
-      - run: npm pack --dry-run
+      - run: npm run smoke:pack
+        env:
+          JARMANA_SKIP_SETUP: '1'
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          JARMANA_SKIP_SETUP: '1'
+      - run: npm run test:coverage

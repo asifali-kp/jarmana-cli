@@ -70,6 +70,9 @@ The mockup is illustrative. Exact contents depend on terminal size and your acco
 - **`jarmana stats`.** View task counts, failures, rate limits, retries, tokens and average duration by account, day or model.
 - **Update notice.** Checks npm in the background at most once every 24 hours and prints a notice when a newer version is available.
 - **Pluggable workers.** Worker CLIs are registered through `src/workers.mjs` (`agy` by default), making it straightforward to add new worker kinds.
+- **Dependencies in agent worktrees.** Git-ignored `node_modules` folders are linked into each writer's worktree (`linkDeps`, on by default), so check commands like `vitest` run there; links are never part of the change.
+- **Non-blocking checks.** The project `check` command runs without freezing Jarmana, and a timeout stops the whole process tree.
+- **Release gate.** `npm run verify` runs the syntax check, tests and an install test of the packed npm package before every publish (see docs/releasing.md).
 
 ## Requirements
 
@@ -105,15 +108,15 @@ For a plain local install (`npm install` without `-g`), the postinstall step is 
 Build the package once on any machine with Node 20+:
 
 ```sh
-npm run pack        # writes dist/jarmana-1.1.2.tgz
+npm run pack        # writes dist/jarmana-1.2.0.tgz
 ```
 
 Copy that file together with `install.cmd`, `install.ps1` and `install.sh` (or the whole folder), then run:
 
 | System | Run |
 | --- | --- |
-| Windows | double-click `install.cmd`, or `powershell -ExecutionPolicy Bypass -File install.ps1 [path\to\jarmana-1.1.2.tgz]` |
-| macOS / Linux | `bash install.sh [path/to/jarmana-1.1.2.tgz]` |
+| Windows | double-click `install.cmd`, or `powershell -ExecutionPolicy Bypass -File install.ps1 [path\to\jarmana-1.2.0.tgz]` |
+| macOS / Linux | `bash install.sh [path/to/jarmana-1.2.0.tgz]` |
 
 <details>
 <summary>What the installer does</summary>
@@ -125,7 +128,7 @@ Copy that file together with `install.cmd`, `install.ps1` and `install.sh` (or t
    - **Antigravity CLI** from `antigravity.google/cli/install.sh` or `install.ps1`.
 4. Checks both versions.
 
-`npm install -g jarmana-1.1.2.tgz` on its own also works, because its postinstall step installs the two CLIs. To skip that step, set `JARMANA_SKIP_SETUP=1`.
+`npm install -g jarmana-1.2.0.tgz` on its own also works, because its postinstall step installs the two CLIs. To skip that step, set `JARMANA_SKIP_SETUP=1`.
 
 </details>
 
