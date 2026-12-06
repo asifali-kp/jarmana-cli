@@ -148,6 +148,39 @@ describe('loadConfig', () => {
     assert.equal(cfgFalse.linkDeps, false);
     assert.deepEqual(cfgFalse.warnings, []);
   });
+
+  it('validates linkDepsDirs, falls back to default on invalid values, and returns a fresh array', () => {
+    const expectedDefault = ['node_modules', '.venv', 'venv', 'vendor'];
+    assert.deepEqual(DEFAULT_CONFIG.linkDepsDirs, expectedDefault);
+
+    const dirDefault = makeDir();
+    const cfgDefault = loadConfig(dirDefault);
+    assert.deepEqual(cfgDefault.linkDepsDirs, expectedDefault);
+    assert.deepEqual(cfgDefault.warnings, []);
+    cfgDefault.linkDepsDirs.push('mutated');
+    assert.deepEqual(DEFAULT_CONFIG.linkDepsDirs, expectedDefault);
+
+    const dirCustom = makeDir();
+    writeFileSync(join(dirCustom, '.jarmana.json'), JSON.stringify({ linkDepsDirs: ['deps', '.venv'] }));
+    const cfgCustom = loadConfig(dirCustom);
+    assert.deepEqual(cfgCustom.linkDepsDirs, ['deps', '.venv']);
+    assert.deepEqual(cfgCustom.warnings, []);
+
+    const dirEmpty = makeDir();
+    writeFileSync(join(dirEmpty, '.jarmana.json'), JSON.stringify({ linkDepsDirs: [] }));
+    const cfgEmpty = loadConfig(dirEmpty);
+    assert.deepEqual(cfgEmpty.linkDepsDirs, []);
+    assert.deepEqual(cfgEmpty.warnings, []);
+
+    for (const bad of ['vendor', ['a/b'], ['..'], ['.git'], [''], [5]]) {
+      const dirBad = makeDir();
+      writeFileSync(join(dirBad, '.jarmana.json'), JSON.stringify({ linkDepsDirs: bad }));
+      const cfgBad = loadConfig(dirBad);
+      assert.deepEqual(cfgBad.linkDepsDirs, expectedDefault);
+      assert.equal(cfgBad.warnings.length, 1);
+      assert.match(cfgBad.warnings[0], /linkDepsDirs/);
+    }
+  });
 });
 
 describe('pathAllowed', () => {

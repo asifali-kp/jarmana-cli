@@ -13,6 +13,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `jarmana init [--mcp] [--force] [--dry-run]`: detects the project's linter (oxlint, ESLint, Biome) and test runner (Vitest, Jest, npm test) and writes a `.jarmana.json` whose check runs only on the files an agent changed; monorepos get a longer check timeout. `--mcp` adds the Serena and ast-grep code-intelligence MCP servers to the project's `.mcp.json` without overwriting existing entries.
 - `{files}` placeholder in the `check` command: replaced with the agent's changed files (quoted, relative to the project folder); the check is skipped when there are none.
 - Claude is told to prefer code-intelligence MCP tools (Serena, ast-grep) for navigating large repos.
+- `jarmana init` now also detects Python (ruff, pytest), Go (`go vet`, `go test`), Rust (`cargo check`, `cargo test`), Java/Kotlin (Gradle or Maven, using the wrapper when present) and .NET (`dotnet test`) projects. When several are present the first one with a usable command is chosen and the others are listed as suggestions; compiled projects get a 900 s check timeout.
+- `linkDepsDirs` option in `.jarmana.json` (default `["node_modules", ".venv", "venv", "vendor"]`): the git-ignored dependency folders linked into agent worktrees, so checks also work in Python and PHP/Go-vendor projects. Tracked folders are never linked.
+- `run_agents` takes an optional `cwd`, so agents work in the right project after the folder is changed inside Claude Code (for example with `/cd`).
+
+### Changed
+
+- Repository links (npm homepage, repository and issues, README, CONTRIBUTING, SECURITY, issue templates) now point to https://github.com/asifali-kp/jarmana-cli.
+
+### Fixed
+
+- After `/cd` inside a Jarmana session, Gemini agents kept working in the folder Jarmana was started in. Claude is now told to pass `cwd` to `run_agents` when its folder changed.
 
 ### Security
 

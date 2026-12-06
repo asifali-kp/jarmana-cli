@@ -9,7 +9,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/jarmana)](https://www.npmjs.com/package/jarmana)
 [![Node >=20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](#requirements)
-[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/nudgeacademy/jarmana-cli/pulls)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/asifali-kp/jarmana-cli/pulls)
 
 [Features](#features) · [Install](#installation) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Contributing](#contributing)
 
@@ -70,10 +70,10 @@ The mockup is illustrative. Exact contents depend on terminal size and your acco
 - **`jarmana stats`.** View task counts, failures, rate limits, retries, tokens and average duration by account, day or model.
 - **Update notice.** Checks npm in the background at most once every 24 hours and prints a notice when a newer version is available.
 - **Pluggable workers.** Worker CLIs are registered through `src/workers.mjs` (`agy` by default), making it straightforward to add new worker kinds.
-- **Dependencies in agent worktrees.** Git-ignored `node_modules` folders are linked into each writer's worktree (`linkDeps`, on by default), so check commands like `vitest` run there; links are never part of the change.
+- **Dependencies in agent worktrees.** Git-ignored dependency folders (`node_modules`, `.venv`, `venv`, `vendor`; configurable with `linkDepsDirs`) are linked into each writer's worktree (`linkDeps`, on by default), so check commands run there; links are never part of the change.
 - **Non-blocking checks.** The project `check` command runs without freezing Jarmana, and a timeout stops the whole process tree.
 - **Release gate.** `npm run verify` runs the syntax check, tests and an install test of the packed npm package before every publish (see docs/releasing.md).
-- **`jarmana init`.** Detects the project's linter and test runner and writes a `.jarmana.json` whose check runs only on the files an agent changed (`{files}`); `--mcp` adds the Serena and ast-grep code-intelligence MCP servers.
+- **`jarmana init`.** Detects the project's linter and test runner (Node.js, Python, Go, Rust, Java/Kotlin, .NET) and writes a `.jarmana.json` with a matching check (Node.js checks run only on the files an agent changed, via `{files}`); `--mcp` adds the Serena and ast-grep code-intelligence MCP servers.
 - **Safe code intelligence.** Serena's editing and shell tools are blocked for Claude, so all code is still written by Gemini agents.
 
 ## Requirements
@@ -96,7 +96,7 @@ The postinstall step installs Claude Code and Antigravity CLI if they are missin
 ### From source
 
 ```sh
-git clone https://github.com/nudgeacademy/jarmana-cli.git
+git clone https://github.com/asifali-kp/jarmana-cli.git
 cd jarmana-cli
 npm install
 npm link
@@ -172,7 +172,7 @@ jarmana --model sonnet
 | --- | --- |
 | `jarmana [--cwd <dir>] [--plain] [claude args]` | Start Claude Code inside Jarmana. Opus is the default model unless you pass `--model`. |
 | `jarmana setup` | Check Node, install Claude Code and Antigravity CLI if missing. |
-| `jarmana init [--cwd <project>] [--mcp] [--force] [--dry-run]` | Detect the project's linter and test runner and write `.jarmana.json` (and optionally `.mcp.json` with `--mcp`). |
+| `jarmana init [--cwd <project>] [--mcp] [--force] [--dry-run]` | Detect the project's linter and test runner (Node.js, Python, Go, Rust, Java/Kotlin, .NET) and write `.jarmana.json` (and optionally `.mcp.json` with `--mcp`). |
 | `jarmana login claude` | Start Claude Code so you can `/login`, then `/exit` to come back. |
 | `jarmana accounts` / `accounts list` | List accounts with sign-in state, email and agents at once. |
 | `jarmana accounts add <name> [--max N]` | Add an account and sign it in. Name: lowercase letters, digits and dashes, up to 32 characters. |

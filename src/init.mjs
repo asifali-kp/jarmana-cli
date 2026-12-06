@@ -73,12 +73,32 @@ function countWorkspacePackageJsons(cwd) {
   return count;
 }
 
-/**
- * Inspect `cwd` and build a recommended `.jarmana.json` configuration and human-readable notes.
- * @param {string} cwd
- * @returns {{ config: { check: string | null, checkTimeoutSec: number, worktrees: boolean, linkDeps: boolean, review: boolean }, notes: string[] }}
- */
-export function detectProject(cwd) {
+function readTextSafe(filePath) {
+  try {
+    return readFileSync(filePath, 'utf8').toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function readDirSafe(dirPath) {
+  try {
+    return readdirSync(dirPath);
+  } catch {
+    return [];
+  }
+}
+
+function firstExisting(cwd, candidates) {
+  return candidates.find((name) => existsSync(join(cwd, name))) ?? null;
+}
+
+const PYTHON_MARKERS = ['pyproject.toml', 'setup.py', 'setup.cfg', 'requirements.txt', 'requirements-dev.txt', 'Pipfile'];
+const PYTHON_TEXT_FILES = ['pyproject.toml', 'setup.cfg', 'requirements.txt', 'requirements-dev.txt', 'Pipfile'];
+const GRADLE_MARKERS = ['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts'];
+const DOTNET_EXT_RE = /\.(sln|slnx|csproj|fsproj|vbproj)$/i;
+
+function detectNode(cwd) {
   const notes = [];
   const pkgPath = join(cwd, 'package.json');
   const hasPkg = existsSync(pkgPath);
@@ -91,8 +111,6 @@ export function detectProject(cwd) {
     } else {
       notes.push(`Could not parse package.json (${parsed.reason}); check was left empty.`);
     }
-  } else {
-    notes.push('No package.json found (no Node project detected); check was left empty.');
   }
 
   const deps = new Set();
@@ -112,41 +130,34 @@ export function detectProject(cwd) {
 
   const scriptValues = Object.values(scripts);
 
-  let lintCmd = null;
-  let testCmd = null;
+  let lint = null;
+  let test = null;
 
   if (pkg) {
     if (deps.has('oxlint') || scriptValues.some((s) => s.includes('oxlint'))) {
-      lintCmd = 'npx oxlint {files}';
+      lint = 'npx oxlint {files}';
       notes.push('Lint: oxlint found, checking only changed files.');
     } else if (deps.has('eslint')) {
-      lintCmd = 'npx eslint --no-warn-ignored {files}';
+      lint = 'npx eslint --no-warn-ignored {files}';
       notes.push('Lint: eslint found, checking only changed files.');
     } else if (deps.has('@biomejs/biome')) {
-      lintCmd = 'npx biome check {files}';
+      lint = 'npx biome check {files}';
       notes.push('Lint: @biomejs/biome found, checking only changed files.');
     }
 
     if (deps.has('vitest') || scriptValues.some((s) => s.includes('vitest'))) {
-      testCmd = 'npx vitest related --run {files}';
+      test = 'npx vitest related --run {files}';
       notes.push('Test: vitest found, running related tests for changed files.');
     } else if (deps.has('jest')) {
-      testCmd = 'npx jest --findRelatedTests --passWithNoTests {files}';
+      test = 'npx jest --findRelatedTests --passWithNoTests {files}';
       notes.push('Test: jest found, running related tests for changed files.');
     } else if (typeof scripts.test === 'string' && scripts.test.trim() && scripts.test.trim() !== NPM_DEFAULT_TEST) {
-      testCmd = 'npm test';
+      test = 'npm test';
       notes.push('Test: package.json test script found, using npm test.');
     }
   }
 
-  const parts = [lintCmd, testCmd].filter(Boolean);
-  const check = parts.length ? parts.join(' && ') : null;
-
   const isMonorepo = (pkg && hasWorkspacesField(pkg)) || countWorkspacePackageJsons(cwd) > 1;
-  const checkTimeoutSec = isMonorepo ? 900 : 600;
-  if (isMonorepo) {
-    notes.push('Timeout: monorepo detected, set checkTimeoutSec to 900s.');
-  }
 
   if (existsSync(join(cwd, 'tsconfig.json'))) {
     notes.push('TypeScript: tsconfig.json found; consider adding a type check (e.g. "npx tsc --noEmit") to "check" if it is fast enough.');
@@ -158,6 +169,185 @@ export function detectProject(cwd) {
     }
   }
 
+  return {
+    id: 'node',
+    name: 'Node.js',
+    detected: hasPkg,
+    marker: hasPkg ? 'package.json' : null,
+    lint,
+    test,
+    notes,
+    isMonorepo,
+  };
+}
+
+function detectPython(cwd) {
+  const marker = firstExisting(cwd, PYTHON_MARKERS);
+  if (!marker) {
+    return { id: 'python', name: 'Python', detected: false, marker: null, lint: null, test: null, notes: [] };
+  }
+
+  const texts = PYTHON_TEXT_FILES
+    .map((file) => join(cwd, file))
+    .filter((filePath) => existsSync(filePath))
+    .map((filePath) => readTextSafe(filePath));
+
+  const notes = [];
+  let lint = null;
+  let test = null;
+
+  if (existsSync(join(cwd, 'ruff.toml')) || existsSync(join(cwd, '.ruff.toml')) || texts.some((t) => t.includes('ruff'))) {
+    lint = 'ruff check .';
+    notes.push('Lint: ruff found, using ruff check .');
+  }
+
+  if (existsSync(join(cwd, 'pytest.ini')) || existsSync(join(cwd, 'conftest.py')) || texts.some((t) => t.includes('pytest'))) {
+    test = 'python -m pytest -q';
+    notes.push('Test: pytest found, using python -m pytest -q');
+  }
+
+  return { id: 'python', name: 'Python', detected: true, marker, lint, test, notes };
+}
+
+function detectGo(cwd) {
+  if (!existsSync(join(cwd, 'go.mod'))) {
+    return { id: 'go', name: 'Go', detected: false, marker: null, lint: null, test: null, notes: [] };
+  }
+  const lint = 'go vet ./...';
+  const test = 'go test ./...';
+  return {
+    id: 'go',
+    name: 'Go',
+    detected: true,
+    marker: 'go.mod',
+    lint,
+    test,
+    notes: [`Go: go.mod found, using ${lint} && ${test}`],
+  };
+}
+
+function detectRust(cwd) {
+  if (!existsSync(join(cwd, 'Cargo.toml'))) {
+    return { id: 'rust', name: 'Rust', detected: false, marker: null, lint: null, test: null, notes: [] };
+  }
+  const lint = 'cargo check --all-targets';
+  const test = 'cargo test';
+  return {
+    id: 'rust',
+    name: 'Rust',
+    detected: true,
+    marker: 'Cargo.toml',
+    lint,
+    test,
+    notes: [`Rust: Cargo.toml found, using ${lint} && ${test}`],
+  };
+}
+
+function detectJava(cwd, platform) {
+  const gradleMarker = firstExisting(cwd, GRADLE_MARKERS);
+  if (gradleMarker) {
+    const hasWrapper = existsSync(join(cwd, 'gradlew'));
+    const test = hasWrapper ? (platform === 'win32' ? 'gradlew.bat test' : './gradlew test') : 'gradle test';
+    return {
+      id: 'java',
+      name: 'Java/Kotlin',
+      detected: true,
+      marker: gradleMarker,
+      lint: null,
+      test,
+      notes: [`Java/Kotlin: ${gradleMarker} found, using ${test}`],
+    };
+  }
+
+  if (existsSync(join(cwd, 'pom.xml'))) {
+    const hasWrapper = existsSync(join(cwd, 'mvnw'));
+    const test = hasWrapper ? (platform === 'win32' ? 'mvnw.cmd -q test' : './mvnw -q test') : 'mvn -q test';
+    return {
+      id: 'java',
+      name: 'Java/Kotlin',
+      detected: true,
+      marker: 'pom.xml',
+      lint: null,
+      test,
+      notes: [`Java/Kotlin: pom.xml found, using ${test}`],
+    };
+  }
+
+  return { id: 'java', name: 'Java/Kotlin', detected: false, marker: null, lint: null, test: null, notes: [] };
+}
+
+function detectDotnet(cwd) {
+  const marker = readDirSafe(cwd).find((name) => DOTNET_EXT_RE.test(name)) ?? null;
+  if (!marker) {
+    return { id: 'dotnet', name: '.NET', detected: false, marker: null, lint: null, test: null, notes: [] };
+  }
+  return {
+    id: 'dotnet',
+    name: '.NET',
+    detected: true,
+    marker,
+    lint: null,
+    test: 'dotnet test',
+    notes: [`.NET: ${marker} found, using dotnet test`],
+  };
+}
+
+function formatCheck(result) {
+  const parts = [result.lint, result.test].filter(Boolean);
+  return parts.length ? parts.join(' && ') : null;
+}
+
+/**
+ * Inspect `cwd` and build a recommended `.jarmana.json` configuration, human-readable notes, and detected ecosystem.
+ * @param {string} cwd
+ * @param {{ platform?: NodeJS.Platform }} [options]
+ * @returns {{ config: { check: string | null, checkTimeoutSec: number, worktrees: boolean, linkDeps: boolean, review: boolean }, notes: string[], ecosystem: 'node' | 'python' | 'go' | 'rust' | 'java' | 'dotnet' | null }}
+ */
+export function detectProject(cwd, { platform = process.platform } = {}) {
+  const nodeResult = detectNode(cwd);
+  const results = [
+    nodeResult,
+    detectPython(cwd),
+    detectGo(cwd),
+    detectRust(cwd),
+    detectJava(cwd, platform),
+    detectDotnet(cwd),
+  ].map((res) => ({ ...res, check: formatCheck(res) }));
+
+  const chosen = results.find((res) => res.check !== null) ?? null;
+  const check = chosen ? chosen.check : null;
+  const ecosystem = chosen ? chosen.id : null;
+
+  const notes = [...nodeResult.notes];
+  if (chosen && chosen.id !== 'node') {
+    notes.push(...chosen.notes);
+  }
+
+  for (const res of results) {
+    if (res !== chosen && res.detected && res.check) {
+      notes.push(`Also detected ${res.name} (${res.marker}); consider adding "${res.check}" to "check".`);
+    }
+  }
+
+  const anyDetected = results.some((res) => res.detected);
+  if (!anyDetected) {
+    notes.push('No supported project files found (package.json, pyproject.toml, requirements.txt, go.mod, Cargo.toml, build.gradle, pom.xml, *.sln, *.csproj); check was left empty.');
+  } else if (check === null) {
+    for (const res of results) {
+      if (res.detected) {
+        notes.push(`Detected ${res.name} but no linter or test runner was found; check was left empty.`);
+      }
+    }
+  }
+
+  const isCompiledEcosystem = ecosystem === 'rust' || ecosystem === 'java' || ecosystem === 'dotnet';
+  const checkTimeoutSec = nodeResult.isMonorepo || isCompiledEcosystem ? 900 : 600;
+  if (nodeResult.isMonorepo) {
+    notes.push('Timeout: monorepo detected, set checkTimeoutSec to 900s.');
+  } else if (isCompiledEcosystem) {
+    notes.push('Timeout: compiled project, set checkTimeoutSec to 900s.');
+  }
+
   const config = {
     check,
     checkTimeoutSec,
@@ -166,7 +356,7 @@ export function detectProject(cwd) {
     review: true,
   };
 
-  return { config, notes };
+  return { config, notes, ecosystem };
 }
 
 /**

@@ -50,6 +50,8 @@ Gemini agent notes:
 - Jarmana assigns every agent to one of the user's Antigravity accounts automatically and queues any beyond the
   free slots, so you never pick accounts. Size batches to gemini_capacity.
 - Agents cannot run shell commands; you run tests and checks yourself. Empty answers are retried once automatically.
+- Agents work in the folder Jarmana was started in. If your working directory changed (for example after /cd),
+  pass cwd (the absolute path) to mcp__jarmana__run_agents.
 - Each agent costs ~11.6k tokens of fixed overhead: give each a coherent chunk, name exact files. You can set the
   model per agent (model field). Keep effort "low" for straightforward edits, higher for hard reasoning and reviews.
 - If code-intelligence MCP tools are available (for example Serena's find_symbol / find_referencing_symbols /

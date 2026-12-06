@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 const VALID_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 
+export const DEFAULT_LINK_DEPS_DIRS = Object.freeze(['node_modules', '.venv', 'venv', 'vendor']);
+
 export const DEFAULT_CONFIG = {
   check: null,
   checkTimeoutSec: 600,
@@ -14,6 +16,7 @@ export const DEFAULT_CONFIG = {
   allowedPaths: null,
   worktrees: true,
   linkDeps: true,
+  linkDepsDirs: [...DEFAULT_LINK_DEPS_DIRS],
   review: false,
   notify: true,
   claudeEdits: false,
@@ -28,6 +31,13 @@ const VALIDATORS = {
   allowedPaths: (v) => v === null || (Array.isArray(v) && v.every((item) => typeof item === 'string')),
   worktrees: (v) => typeof v === 'boolean',
   linkDeps: (v) => typeof v === 'boolean',
+  linkDepsDirs: (v) =>
+    Array.isArray(v) &&
+    v.every((item) => {
+      if (typeof item !== 'string') return false;
+      const s = item.trim();
+      return s.length > 0 && !s.includes('/') && !s.includes('\\') && s !== '.' && s !== '..' && s !== '.git';
+    }),
   review: (v) => typeof v === 'boolean',
   notify: (v) => typeof v === 'boolean',
   claudeEdits: (v) => typeof v === 'boolean',
@@ -42,7 +52,7 @@ export function loadConfig(cwd) {
   const filePath = join(cwd, '.jarmana.json');
   const warnings = [];
   if (!existsSync(filePath)) {
-    return { ...DEFAULT_CONFIG, path: null, warnings };
+    return { ...DEFAULT_CONFIG, linkDepsDirs: [...DEFAULT_LINK_DEPS_DIRS], path: null, warnings };
   }
 
   let parsed;
@@ -51,12 +61,12 @@ export function loadConfig(cwd) {
     parsed = JSON.parse(raw);
   } catch (err) {
     warnings.push(`Failed to parse ${filePath}: ${err.message}. Using defaults.`);
-    return { ...DEFAULT_CONFIG, path: filePath, warnings };
+    return { ...DEFAULT_CONFIG, linkDepsDirs: [...DEFAULT_LINK_DEPS_DIRS], path: filePath, warnings };
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     warnings.push(`Invalid config in ${filePath}: expected a JSON object. Using defaults.`);
-    return { ...DEFAULT_CONFIG, path: filePath, warnings };
+    return { ...DEFAULT_CONFIG, linkDepsDirs: [...DEFAULT_LINK_DEPS_DIRS], path: filePath, warnings };
   }
 
   const validKeys = {};
@@ -77,7 +87,7 @@ export function loadConfig(cwd) {
     validKeys[key] = value;
   }
 
-  return { ...DEFAULT_CONFIG, ...validKeys, path: filePath, warnings };
+  return { ...DEFAULT_CONFIG, linkDepsDirs: [...DEFAULT_LINK_DEPS_DIRS], ...validKeys, path: filePath, warnings };
 }
 
 function normalizeRelPath(p) {

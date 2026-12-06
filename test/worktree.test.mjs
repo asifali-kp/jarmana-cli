@@ -370,6 +370,69 @@ describe('worktree', { skip: !hasGit ? 'git not available' : false }, () => {
 
     removeWorktree({ worktree: wt });
   });
+
+  it('links ignored .venv and vendor by default and preserves sources on removeWorktree', () => {
+    const repo = initRepo();
+    writeFileSync(join(repo, '.gitignore'), 'ignored.txt\n.venv/\nvendor/\n');
+    git(['add', '-A'], repo);
+    git(['commit', '-m', 'ignore .venv and vendor'], repo);
+
+    mkdirSync(join(repo, '.venv', 'lib'), { recursive: true });
+    writeFileSync(join(repo, '.venv', 'lib', 'x.txt'), 'venv file\n');
+    mkdirSync(join(repo, 'vendor', 'pkg'), { recursive: true });
+    writeFileSync(join(repo, 'vendor', 'pkg', 'y.txt'), 'vendor file\n');
+
+    const wt = createWorktree(repo, 'job-deps-venv-vendor');
+    const normLinks = wt.links.map((p) => p.replace(/\\/g, '/'));
+    assert.ok(normLinks.includes('.venv'));
+    assert.ok(normLinks.includes('vendor'));
+    assert.equal(readFileSync(join(wt.dir, '.venv', 'lib', 'x.txt'), 'utf8'), 'venv file\n');
+    assert.equal(readFileSync(join(wt.dir, 'vendor', 'pkg', 'y.txt'), 'utf8'), 'vendor file\n');
+
+    removeWorktree({ worktree: wt });
+    assert.equal(existsSync(wt.dir), false);
+    assert.equal(readFileSync(join(repo, '.venv', 'lib', 'x.txt'), 'utf8'), 'venv file\n');
+    assert.equal(readFileSync(join(repo, 'vendor', 'pkg', 'y.txt'), 'utf8'), 'vendor file\n');
+  });
+
+  it('does not link tracked vendor and captures edits inside it', () => {
+    const repo = initRepo();
+    mkdirSync(join(repo, 'vendor'), { recursive: true });
+    writeFileSync(join(repo, 'vendor', 'lib.php'), '<?php // v1\n');
+    git(['add', '-A'], repo);
+    git(['commit', '-m', 'commit vendor'], repo);
+
+    const wt = createWorktree(repo, 'job-deps-tracked-vendor');
+    assert.deepEqual(wt.links, []);
+    assert.equal(lstatSync(join(wt.dir, 'vendor')).isSymbolicLink(), false);
+
+    writeFileSync(join(wt.dir, 'vendor', 'lib.php'), '<?php // v2\n');
+    const cap = capturePatch({ id: 'job-deps-tracked-vendor', worktree: wt });
+    assert.deepEqual(cap.files, [{ path: 'vendor/lib.php', added: 1, deleted: 1 }]);
+
+    removeWorktree({ worktree: wt });
+  });
+
+  it('links only configured linkDepsDirs', () => {
+    const repo = initRepo();
+    writeFileSync(join(repo, '.gitignore'), 'ignored.txt\ndeps/\nnode_modules/\n');
+    git(['add', '-A'], repo);
+    git(['commit', '-m', 'ignore deps and node_modules'], repo);
+
+    mkdirSync(join(repo, 'deps', 'a'), { recursive: true });
+    writeFileSync(join(repo, 'deps', 'a', 'x.txt'), 'deps\n');
+    mkdirSync(join(repo, 'node_modules', 'b'), { recursive: true });
+    writeFileSync(join(repo, 'node_modules', 'b', 'y.txt'), 'nm\n');
+
+    const wt = createWorktree(repo, 'job-deps-custom', { linkDepsDirs: ['deps'] });
+    const normLinks = wt.links.map((p) => p.replace(/\\/g, '/'));
+    assert.deepEqual(normLinks, ['deps']);
+    assert.deepEqual(wt.linkDirs, ['deps']);
+    assert.equal(readFileSync(join(wt.dir, 'deps', 'a', 'x.txt'), 'utf8'), 'deps\n');
+    assert.equal(existsSync(join(wt.dir, 'node_modules')), false);
+
+    removeWorktree({ worktree: wt });
+  });
 });
 
 describe('expandCheckCommand', () => {

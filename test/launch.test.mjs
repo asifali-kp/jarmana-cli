@@ -43,4 +43,9 @@ describe('launch', () => {
   it('mentions find_referencing_symbols in ORCHESTRATOR_PROMPT', () => {
     assert.ok(ORCHESTRATOR_PROMPT.includes('find_referencing_symbols'));
   });
+
+  it('explains passing cwd to run_agents after /cd in ORCHESTRATOR_PROMPT', () => {
+    assert.ok(ORCHESTRATOR_PROMPT.includes('pass cwd (the absolute path) to mcp__jarmana__run_agents'));
+    assert.ok(ORCHESTRATOR_PROMPT.includes('/cd'));
+  });
 });

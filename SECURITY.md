@@ -11,7 +11,7 @@
 
 Please do not open a public issue for security problems. Report them privately through GitHub's private vulnerability reporting:
 
-https://github.com/nudgeacademy/jarmana-cli/security/advisories/new
+https://github.com/asifali-kp/jarmana-cli/security/advisories/new
 
 Include what you found, steps to reproduce, affected versions and OS, and the impact you expect. We will acknowledge your report as soon as we can and keep you updated while a fix is prepared.
 

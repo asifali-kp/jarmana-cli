@@ -17,6 +17,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { DEFAULT_LINK_DEPS_DIRS } from './config.mjs';
 import { JARMANA_HOME, JOBS_DIR } from './paths.mjs';
 
 const GIT_ARGS = [
@@ -28,7 +29,8 @@ const MAX_BUFFER = 64 * 1024 * 1024;
 const MAX_CHECK_KEEP = 64 * 1024;
 const CHECK_KILL_GRACE_MS = 5000;
 
-function scanNodeModules(baseDir, { wantSymlinks }) {
+function scanDepDirs(baseDir, names, { wantSymlinks }) {
+  if (!names || names.size === 0) return [];
   const found = [];
   const walk = (absDir, relPrefix, depth) => {
     let entries;
@@ -47,7 +49,7 @@ function scanNodeModules(baseDir, { wantSymlinks }) {
       } catch {
         continue;
       }
-      if (entry.name === 'node_modules') {
+      if (names.has(entry.name)) {
         const match = wantSymlinks ? st.isSymbolicLink() : (!st.isSymbolicLink() && st.isDirectory());
         if (match) found.push(rel);
         continue;
@@ -61,9 +63,9 @@ function scanNodeModules(baseDir, { wantSymlinks }) {
   return found;
 }
 
-function linkDepFolders(root, dir) {
+function linkDepFolders(root, dir, names) {
   const links = [];
-  for (const rel of scanNodeModules(root, { wantSymlinks: false })) {
+  for (const rel of scanDepDirs(root, names, { wantSymlinks: false })) {
     try {
       const ignored = git(['check-ignore', '-q', '--', rel], { cwd: root, allowFail: true });
       if (ignored.code !== 0) continue;
@@ -173,15 +175,16 @@ export function repoRoot(cwd) {
  * Create an isolated git worktree for `jobId` and seed it with the user's uncommitted tracked and untracked changes.
  * @param {string} cwd
  * @param {string} jobId
- * @param {{ linkDeps?: boolean }} [options]
- * @returns {{ dir: string, branch: string, base: string, root: string, links: string[] }}
+ * @param {{ linkDeps?: boolean, linkDepsDirs?: readonly string[] }} [options]
+ * @returns {{ dir: string, branch: string, base: string, root: string, links: string[], linkDirs: string[] }}
  */
-export function createWorktree(cwd, jobId, { linkDeps = true } = {}) {
+export function createWorktree(cwd, jobId, { linkDeps = true, linkDepsDirs = DEFAULT_LINK_DEPS_DIRS } = {}) {
   const root = repoRoot(cwd);
   const branch = `jarmana/${jobId}`;
   const dir = join(JARMANA_HOME, 'worktrees', jobId);
   mkdirSync(dirname(dir), { recursive: true });
   let links = [];
+  const linkDirs = linkDeps ? [...(linkDepsDirs || DEFAULT_LINK_DEPS_DIRS)] : [];
 
   try {
     git(['worktree', 'add', '-b', branch, dir, 'HEAD'], { cwd: root });
@@ -230,12 +233,12 @@ export function createWorktree(cwd, jobId, { linkDeps = true } = {}) {
     git(['add', '-A'], { cwd: dir });
     git(['commit', '--allow-empty', '--no-verify', '-m', `jarmana: baseline for job ${jobId}`], { cwd: dir });
     const base = git(['rev-parse', 'HEAD'], { cwd: dir }).stdout.trim();
-    if (linkDeps) {
-      links = linkDepFolders(root, dir);
+    if (linkDeps && linkDirs.length > 0) {
+      links = linkDepFolders(root, dir, new Set(linkDirs));
     }
-    return { dir, branch, base, root, links };
+    return { dir, branch, base, root, links, linkDirs };
   } catch (err) {
-    removeWorktree({ dir, branch, root, links });
+    removeWorktree({ dir, branch, root, links, linkDirs });
     throw err;
   }
 }
@@ -248,9 +251,11 @@ export function createWorktree(cwd, jobId, { linkDeps = true } = {}) {
 export function capturePatch(job) {
   const { dir, base } = job.worktree;
   git(['add', '-A'], { cwd: dir });
-  // Dependency links (node_modules) must never be part of the change. With a directory-only ignore rule such as
-  // `node_modules/`, git on Linux/macOS treats a symlink as a file and stages it, so drop them from the index.
-  const links = (job.worktree.links || []).filter(Boolean).map((rel) => String(rel).replace(/\\/g, '/'));
+  // Dependency links must never be part of the change. With a directory-only ignore rule such as
+  // `node_modules/` or `.venv/`, git on Linux/macOS treats a symlink as a file and stages it, so drop them from the index.
+  const links = (job.worktree.links || [])
+    .filter(Boolean)
+    .map((rel) => String(rel).replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''));
   if (links.length) {
     git(['rm', '-r', '--cached', '-q', '--ignore-unmatch', '--', ...links], { cwd: dir, allowFail: true });
   }
@@ -260,12 +265,17 @@ export function capturePatch(job) {
     { cwd: dir },
   ).stdout;
 
+  const isLinkedPath = (p) => {
+    const norm = String(p).replace(/\\/g, '/');
+    return links.some((link) => norm === link || norm.startsWith(`${link}/`));
+  };
+
   const files = [];
   for (const record of numstat.split('\0')) {
     if (!record) continue;
     const [addedRaw, deletedRaw, ...rest] = record.split('\t');
     const path = rest.join('\t');
-    if (isNodeModulesPath(path)) continue;
+    if (isLinkedPath(path) || isNodeModulesPath(path)) continue;
     files.push({
       path,
       added: addedRaw === '-' ? null : Number(addedRaw),
@@ -371,7 +381,7 @@ export function undoJob(job) {
 
 /**
  * Remove a job's git worktree, delete its branch, and prune stale worktree metadata. Never throws.
- * @param {{ worktree?: { dir: string, branch?: string, root?: string, links?: string[] }, dir?: string, branch?: string, root?: string, links?: string[] }} job
+ * @param {{ worktree?: { dir: string, branch?: string, root?: string, links?: string[], linkDirs?: string[] }, dir?: string, branch?: string, root?: string, links?: string[], linkDirs?: string[] }} job
  */
 export function removeWorktree(job) {
   try {
@@ -379,12 +389,13 @@ export function removeWorktree(job) {
     if (!wt || !wt.dir) return;
     const { dir, branch, root } = wt;
 
-    // Unlink dependency junctions/symlinks before recursive removal so real node_modules are never deleted.
+    // Unlink dependency junctions/symlinks before recursive removal so real dependency folders are never deleted.
     const toUnlink = new Set();
     for (const rel of wt.links || []) {
       if (rel) toUnlink.add(join(dir, rel));
     }
-    for (const rel of scanNodeModules(dir, { wantSymlinks: true })) {
+    const names = new Set([...DEFAULT_LINK_DEPS_DIRS, ...(wt.linkDirs || [])]);
+    for (const rel of scanDepDirs(dir, names, { wantSymlinks: true })) {
       toUnlink.add(join(dir, rel));
     }
     for (const linkPath of toUnlink) {

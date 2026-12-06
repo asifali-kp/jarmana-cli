@@ -1,8 +1,8 @@
 // MCP server Claude Code (Opus) talks to. Claude creates Gemini agents whenever it wants; Jarmana assigns each one
 // to an account from the pool (see agy.mjs). Started by Jarmana through Claude --mcp-config.
 
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, statSync } from 'node:fs';
+import { isAbsolute, join, resolve } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
@@ -121,8 +121,15 @@ server.tool(
     'two accept-edits agents overlapping files. accept-edits agents work in isolated git worktrees (default true in git repos); their change is returned as a diff summary + check result (+ optional review) and must be applied with merge_job or dropped with discard_job. ' +
     'Agents cannot run shell commands; you run checks yourself (or configure .jarmana.json check). ' +
     'COST: each agent carries ~11.6k tokens of fixed agy overhead (cached), so give one agent a coherent chunk of work ' +
-    'rather than many tiny agents. effort defaults to "low"; use "medium"/"high" only for hard reasoning.',
+    'rather than many tiny agents. effort defaults to "low"; use "medium"/"high" only for hard reasoning. ' +
+    'Pass cwd when your working directory is not the folder Jarmana was started in.',
   {
+    cwd: z
+      .string()
+      .optional()
+      .describe(
+        'Absolute path of the project folder the agents work in. Pass your current working directory when it differs from the folder Jarmana was started in (for example after /cd). Default: the folder Jarmana was started in.',
+      ),
     agents: z
       .array(
         z.object({
@@ -144,8 +151,20 @@ server.tool(
       .min(1)
       .max(32),
   },
-  safe(async ({ agents }, extra) => {
-    const cfg = loadConfig(CWD);
+  safe(async ({ agents, cwd }, extra) => {
+    let folder = CWD;
+    if (cwd !== undefined) {
+      if (!isAbsolute(cwd)) {
+        return text('Error: cwd must be an absolute path.');
+      }
+      const resolved = resolve(cwd);
+      if (!existsSync(resolved) || !statSync(resolved).isDirectory()) {
+        return text(`Error: cwd ${cwd} is not an existing folder.`);
+      }
+      folder = resolved;
+    }
+
+    const cfg = loadConfig(folder);
     if (cfg.maxAgents && agents.length > cfg.maxAgents) {
       return text(`This project allows at most ${cfg.maxAgents} agents per call (.jarmana.json maxAgents).`);
     }
@@ -168,9 +187,10 @@ server.tool(
           model: a.model || cfg.model || undefined,
           isolate: a.isolate ?? cfg.worktrees,
           linkDeps: cfg.linkDeps,
+          linkDepsDirs: cfg.linkDepsDirs,
           check: cfg.check,
           checkTimeoutSec: cfg.checkTimeoutSec,
-          cwd: CWD,
+          cwd: folder,
           session: SESSION,
         }).then((j) => {
           finished += 1;
@@ -244,7 +264,8 @@ server.tool(
     }
 
     const header = cfg.warnings?.length ? `Config warnings: ${cfg.warnings.join('; ')}\n\n` : '';
-    return text(header + jobs.map(formatJobSection).join('\n\n'));
+    const folderNote = cwd !== undefined && folder !== resolve(CWD) ? `Working folder: ${folder}\n\n` : '';
+    return text(header + folderNote + jobs.map(formatJobSection).join('\n\n'));
   }),
 );
 

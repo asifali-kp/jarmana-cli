@@ -108,11 +108,12 @@ describe('detectProject', () => {
 
   it('leaves check null and adds a note when package.json is missing', () => {
     const dir = makeDir();
-    const { config, notes } = detectProject(dir);
+    const { config, notes, ecosystem } = detectProject(dir);
     assert.equal(config.check, null);
     assert.equal(config.checkTimeoutSec, 600);
     assert.equal(config.review, true);
-    assert.ok(notes.some((n) => n.includes('No package.json') || n.includes('no Node project')));
+    assert.equal(ecosystem, null);
+    assert.ok(notes.some((n) => n.includes('No supported project files found')));
   });
 
   it('tolerates invalid package.json without throwing', () => {
@@ -136,6 +137,117 @@ describe('detectProject', () => {
     const { notes } = detectProject(dir);
     assert.ok(notes.some((n) => n.includes('tsc --noEmit')));
     assert.ok(notes.some((n) => n.includes('npm run check:architecture')));
+  });
+
+  it('detects python with ruff and pytest from pyproject.toml', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, 'pyproject.toml'), '[tool.ruff]\nline-length = 100\n\n[tool.pytest.ini_options]\ntestpaths = ["tests"]\n');
+
+    const { config, notes, ecosystem } = detectProject(dir);
+    assert.equal(config.check, 'ruff check . && python -m pytest -q');
+    assert.equal(ecosystem, 'python');
+    assert.equal(config.checkTimeoutSec, 600);
+    assert.ok(notes.some((n) => n.includes('ruff')));
+    assert.ok(notes.some((n) => n.includes('pytest')));
+  });
+
+  it('detects python with pytest from requirements.txt only', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, 'requirements.txt'), 'requests==2.32.0\npytest>=8.0\n');
+
+    const { config, ecosystem } = detectProject(dir);
+    assert.equal(config.check, 'python -m pytest -q');
+    assert.equal(ecosystem, 'python');
+    assert.equal(config.checkTimeoutSec, 600);
+  });
+
+  it('detects go from go.mod', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, 'go.mod'), 'module example.com/app\n\ngo 1.22\n');
+
+    const { config, notes, ecosystem } = detectProject(dir);
+    assert.equal(config.check, 'go vet ./... && go test ./...');
+    assert.equal(ecosystem, 'go');
+    assert.equal(config.checkTimeoutSec, 600);
+    assert.ok(notes.some((n) => n.includes('go.mod')));
+  });
+
+  it('detects rust from Cargo.toml with 900s timeout', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, 'Cargo.toml'), '[package]\nname = "app"\nversion = "0.1.0"\n');
+
+    const { config, notes, ecosystem } = detectProject(dir);
+    assert.equal(config.check, 'cargo check --all-targets && cargo test');
+    assert.equal(ecosystem, 'rust');
+    assert.equal(config.checkTimeoutSec, 900);
+    assert.ok(notes.some((n) => n.includes('900s')));
+  });
+
+  it('detects gradle with gradlew using platform-specific wrapper', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, 'build.gradle.kts'), 'plugins { kotlin("jvm") }\n');
+    writeFileSync(join(dir, 'gradlew'), '#!/bin/sh\n');
+
+    const win = detectProject(dir, { platform: 'win32' });
+    assert.equal(win.config.check, 'gradlew.bat test');
+    assert.equal(win.ecosystem, 'java');
+    assert.equal(win.config.checkTimeoutSec, 900);
+
+    const linux = detectProject(dir, { platform: 'linux' });
+    assert.equal(linux.config.check, './gradlew test');
+    assert.equal(linux.ecosystem, 'java');
+    assert.equal(linux.config.checkTimeoutSec, 900);
+  });
+
+  it('detects maven from pom.xml without mvnw', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, 'pom.xml'), '<project></project>\n');
+
+    const { config, ecosystem } = detectProject(dir);
+    assert.equal(config.check, 'mvn -q test');
+    assert.equal(ecosystem, 'java');
+    assert.equal(config.checkTimeoutSec, 900);
+  });
+
+  it('detects dotnet from App.csproj with 900s timeout', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, 'App.csproj'), '<Project Sdk="Microsoft.NET.Sdk"></Project>\n');
+
+    const { config, ecosystem } = detectProject(dir);
+    assert.equal(config.check, 'dotnet test');
+    assert.equal(ecosystem, 'dotnet');
+    assert.equal(config.checkTimeoutSec, 900);
+  });
+
+  it('falls back to go when package.json has no lint or test deps', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'empty-node' }));
+    writeFileSync(join(dir, 'go.mod'), 'module example.com/app\n');
+
+    const { config, ecosystem } = detectProject(dir);
+    assert.equal(ecosystem, 'go');
+    assert.equal(config.check, 'go vet ./... && go test ./...');
+  });
+
+  it('prefers node when vitest is present alongside go.mod and notes Also detected Go', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ devDependencies: { vitest: '^3.0.0' } }));
+    writeFileSync(join(dir, 'go.mod'), 'module example.com/app\n');
+
+    const { config, notes, ecosystem } = detectProject(dir);
+    assert.equal(ecosystem, 'node');
+    assert.equal(config.check, 'npx vitest related --run {files}');
+    assert.ok(notes.some((n) => n.includes('Also detected Go')));
+  });
+
+  it('leaves check null and notes when requirements.txt has neither pytest nor ruff', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, 'requirements.txt'), 'flask==3.0.0\n');
+
+    const { config, notes, ecosystem } = detectProject(dir);
+    assert.equal(config.check, null);
+    assert.equal(ecosystem, null);
+    assert.ok(notes.some((n) => n.includes('Detected Python but no linter or test runner was found')));
   });
 });
 
@@ -238,5 +350,19 @@ describe('runInit', () => {
     assert.equal(readFileSync(mcpPath, 'utf8'), broken);
     assert.ok(res.skipped.some((s) => s.includes('.mcp.json')));
     assert.equal(res.written.includes(mcpPath), false);
+  });
+
+  it('writes .jarmana.json for a go project that loads through loadConfig with zero warnings', () => {
+    const dir = makeDir();
+    writeFileSync(join(dir, 'go.mod'), 'module example.com/app\n');
+
+    const jarmanaPath = join(dir, '.jarmana.json');
+    const res = runInit(dir);
+    assert.deepEqual(res.written, [jarmanaPath]);
+
+    const loaded = loadConfig(dir);
+    assert.deepEqual(loaded.warnings, []);
+    assert.equal(loaded.check, 'go vet ./... && go test ./...');
+    assert.equal(loaded.checkTimeoutSec, 600);
   });
 });

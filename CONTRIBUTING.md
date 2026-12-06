@@ -7,7 +7,7 @@ Thanks for your interest in Jarmana! Bug reports, ideas, docs fixes and pull req
 You need Node.js 20 or newer. To exercise the full tool you also need Claude Code (`claude`) and the Antigravity CLI (`agy`) installed.
 
 ```sh
-git clone https://github.com/nudgeacademy/jarmana-cli.git
+git clone https://github.com/asifali-kp/jarmana-cli.git
 cd jarmana-cli
 npm install
 npm link
